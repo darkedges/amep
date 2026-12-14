@@ -9,5 +9,7 @@
  "07-missing-received-digest": {"verified": false, "reason": "missing_received_digest"},
  "08a-two-re-signers-cover-one-upstream": {"verified": false, "reason": "ambiguous_chain"},
  "08b-duplicate-label": {"verified": false, "reason": "duplicate_label"},
- "09-two-hops-redact-then-narrow": {"verified": true, "chain": ["gw2", "gw1", "res"], "mods": {"gw1": "redact", "gw2": "narrow"}}
+ "09-two-hops-redact-then-narrow": {"verified": true, "chain": ["gw2", "gw1", "res"], "mods": {"gw1": "redact", "gw2": "narrow"}},
+ "10a-redaction-policy-field-authorized": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit"}},
+ "10b-redaction-policy-other-field-only": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "refuse", "reason": "redaction_not_authorized"}}
 }
