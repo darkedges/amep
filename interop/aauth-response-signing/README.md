@@ -22,7 +22,10 @@ python3 -I check.py    # checks every fixture against expected.json
 | 08a | Two signatures both cover the resource's signature | fails, `ambiguous_chain` |
 | 08b | Two signatures share one label | fails, `duplicate_label` |
 | 09 | Two hops: one gateway redacts, a second narrows | verifies, `gw2` → `gw1` → `res` |
+| 10a / 10b | Section 7 pair: the same signed response and the same redaction of `/card` by `gw-1`; in 10a the policy input authorizes `gw-1` to redact `/card`, in 10b only `/total` | chain verifies in both; policy permits in 10a, refuses in 10b (`redaction_not_authorized`) |
 
 **What the checker decides, and what it doesn't.** It verifies the chain back to a key with the resource role and reports which party produced each version, and the class each re-signer declared. Whether a change was *permitted* is policy (section 7), and is out of scope here.
+
+**The section 7 pair (10a/10b).** Requested by Dan (AgentAction.dev) on the OpenID AAuth list. The signed response is byte-identical in both cases (SHA-256 `42b75a784ef4470825b7c012285d5970e585ae93621d49b7949f4ee089d812d6` over the canonical JSON of `response`, the same response as 03), and so is the `redaction` entry; only `policy` (and the note) differ, and `check.py` checks that. Each case has two expected findings, `signature_chain` and `policy`, so an implementation can be compared on each independently. The `redaction` entry names the field as case input, because the signed chain carries the received digest and the class, not which field changed. The expected results were committed before the fixtures (`expected.json` SHA-256 then `cae9ff2d4328ca15bad0448a85f4d100a4903ba4403caa7b98d16c8a1102c3f6`).
 
 **Limits.** The structured-field parsing covers the shapes these fixtures use, not all of RFC 8941. The keys are deterministic TEST keys. A second, independent implementation run on the same fixtures is the real test, and is very welcome.

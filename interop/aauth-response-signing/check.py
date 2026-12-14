@@ -1,6 +1,7 @@
 """Reference checker for AAuth response signing through intermediaries (Nicholas Irving's section 6 text, with the three
 refinements proposed on openid-specs-aauth, 11 Dec 2026). It verifies an RFC 9421 response-signature chain back to the
-resource and reports which party produced each version. It does not decide whether a change was permitted (Section 7).
+resource and reports which party produced each version. It does not decide whether a change was permitted (Section 7),
+except for the 10a/10b pair, which carries an explicit policy input and is checked by policy_check() below.
 
 Run:  python3 -I check.py            (checks every fixture in fixtures/ against expected.json)
       python3 -I check.py FIXTURE    (one fixture, prints the result)
@@ -18,6 +19,7 @@ Rules implemented:
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -179,6 +181,36 @@ def check(fx: dict, jwks: dict) -> dict:
     return out
 
 
+# ---- 10a/10b: a minimal section 7 policy check, kept separate from the signature-chain finding ----
+PAIRS = [("10a-redaction-policy-field-authorized", "10b-redaction-policy-other-field-only")]
+
+
+def policy_check(fx: dict, chain: dict) -> dict:
+    """Is the re-signer that made the declared redaction authorized, by the policy input, to redact that field?"""
+    if not chain.get("verified"):
+        return {"decision": "refuse", "reason": "signature_chain_not_verified"}
+    red = fx["redaction"]
+    if chain.get("mods", {}).get(red["signer"]) != "redact":
+        return {"decision": "refuse", "reason": "redaction_not_declared"}
+    hdrs = {n.lower(): v for n, v in fx["response"]["headers"]}
+    kid = next(params(inner_list(raw)[1]).get("keyid") for k, raw in dict_members(hdrs["signature-input"]) if k == red["signer"])
+    ok = any(a.get("keyid") == kid and a.get("may") == "redact" and red["field"] in a.get("fields", [])
+             for a in fx["policy"].get("authorizations", []))
+    return {"decision": "permit"} if ok else {"decision": "refuse", "reason": "redaction_not_authorized"}
+
+
+def signed_response_sha256(fx: dict) -> str:
+    """SHA-256 of the signed response (status, headers in order, body), as canonical JSON."""
+    return hashlib.sha256(json.dumps(fx["response"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def pair_check(a: dict, b: dict) -> tuple[bool, str]:
+    ha, hb = signed_response_sha256(a), signed_response_sha256(b)
+    differ = sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+    ok = ha == hb and a["request"] == b["request"] and a["redaction"] == b["redaction"] and differ == ["note", "policy"]
+    return ok, f"signed response sha-256 {ha} / {hb}; fields that differ: {differ}"
+
+
 def main(argv: list[str]) -> int:
     jwks = json.load(open(os.path.join(HERE, "keys.json")))
     if argv:
@@ -186,13 +218,25 @@ def main(argv: list[str]) -> int:
         return 0
     expected = json.load(open(os.path.join(HERE, "expected.json")))
     bad = 0
+    load = lambda n: json.load(open(os.path.join(HERE, "fixtures", n + ".json")))  # noqa: E731
     for name in sorted(expected):
-        got = check(json.load(open(os.path.join(HERE, "fixtures", name + ".json"))), jwks)
+        fx = load(name)
+        got = check(fx, jwks)
+        if "policy" in fx:   # two findings, compared independently
+            got = {"signature_chain": got, "policy": policy_check(fx, got)}
+            for part in ("signature_chain", "policy"):
+                print(f"{'ok  ' if got[part] == expected[name][part] else 'FAIL'} {name + ' ' + part:42} {json.dumps(got[part])}")
         ok = got == expected[name]
         bad += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {name:42} {json.dumps(got)}")
+        if "policy" not in fx:
+            print(f"{'ok  ' if ok else 'FAIL'} {name:42} {json.dumps(got)}")
     print(f"{len(expected) - bad}/{len(expected)} fixtures as expected")
-    return 1 if bad else 0
+    pair_bad = 0
+    for a, b in PAIRS:
+        ok, msg = pair_check(load(a), load(b))
+        pair_bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'} pair {a[:3]}/{b[:3]}: {msg}")
+    return 1 if bad or pair_bad else 0
 
 
 if __name__ == "__main__":

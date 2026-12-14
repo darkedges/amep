@@ -133,6 +133,20 @@ m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.resign("gw1", "g
 m.resign("gw2", "gw-2", "gw1", body(narrowed), "narrow")
 F["09-two-hops-redact-then-narrow"] = m.fixture("6.3 twice: one gateway redacts, a second narrows; the chain verifies back to the resource.")
 
+# 10a/10b: one signed response, one redaction, two policy inputs (section 7). Requested by Dan (AgentAction.dev) on the
+# OpenID AAuth list, 14 Dec 2026, so the signature-chain finding and the policy decision can be compared independently.
+m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.resign("gw", "gw-1", "res", body(redacted), "redact")
+REDACTION = {"signer": "gw", "field": "/card"}
+for name, fields, note in [
+        ("10a-redaction-policy-field-authorized", ["/card"],
+         "Section 7 pair, case A (requested by Dan, AgentAction.dev): gw-1 is authorized to redact /card, the field it redacted. "
+         "Signature chain verifies; policy permits."),
+        ("10b-redaction-policy-other-field-only", ["/total"],
+         "Section 7 pair, case B (requested by Dan, AgentAction.dev): gw-1 is authorized to redact /total only, not /card. "
+         "Same signed response as 10a; signature chain verifies; policy refuses.")]:
+    F[name] = {**m.fixture(note), "redaction": dict(REDACTION),
+               "policy": {"authorizations": [{"keyid": "gw-1", "may": "redact", "fields": fields}]}}
+
 os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
 json.dump({"keys": [v[1] for v in KEYS.values()]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)
 for n, f in F.items():

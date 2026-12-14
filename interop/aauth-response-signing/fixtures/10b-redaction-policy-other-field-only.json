@@ -1,0 +1,48 @@
+{
+ "note": "Section 7 pair, case B (requested by Dan, AgentAction.dev): gw-1 is authorized to redact /total only, not /card. Same signed response as 10a; signature chain verifies; policy refuses.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42"
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:weKKj5Zq4hLDfa6AaHpV7jZvlGCmnsCXzmuUcxiXCs8=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"@method\";req \"@target-uri\";req);created=1767225600;keyid=\"resource-1\";alg=\"ed25519\", gw=(\"signature\";key=\"res\" \"aauth-received-digest\";key=\"gw\" \"content-digest\" \"content-type\" \"@status\");created=1767225600;keyid=\"gw-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:7shNHlUznLfH/luK/HFsFows3y9rKobDzR0Ok5F/2x+KP6wLdgeGuz4onnr/gZlQMeVmGY2DELxGvdfe4l4eDg==:, gw=:MT7b/BI83MyLdIk2PoDMwaHR7TYdLkGTkPHiSysxpbB3xCUPus1lRozxHb8oQFOSQElbfaDZAYCkbLkJ7yYyBw==:"
+   ],
+   [
+    "aauth-received-digest",
+    "gw=\"sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:\";mod=redact"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IioqKiotKioqKi0qKioqLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIn0="
+ },
+ "redaction": {
+  "signer": "gw",
+  "field": "/card"
+ },
+ "policy": {
+  "authorizations": [
+   {
+    "keyid": "gw-1",
+    "may": "redact",
+    "fields": [
+     "/total"
+    ]
+   }
+  ]
+ }
+}
