@@ -1,0 +1,40 @@
+{
+ "_about": "Negative controls for check.py --controls. Each failing case below is re-run with one rule switched off (disable), or, where the failure isn't one checker rule, with the one missing or swapped input put back (input). expected is the result that run must give. A pass means the case failed only because of that rule or input; another failure means a second rule also catches it. Then every other fixture is re-run with the same rule off and must still give its expected.json result, so each rule only decides the cases listed for it. Written before the --controls code.",
+ "rules": {
+  "request_signature": "the request signature is verified against the request it's matched with (check_request)",
+  "duplicate_member_name": "field digests: duplicate member names are rejected before any digest is compared",
+  "field_signed": "field digests: every member present has a signed digest (off: members with no digest are skipped)",
+  "field_value_match": "field digests: every value present matches its salted digest",
+  "field_hideable": "field digests: every absent field was marked hideable",
+  "hidden_field_declared": "field digests: every absent field is in the gateway's signed AAuth-Hidden",
+  "stored_thumbprint": "a past key counts only if its thumbprint matches the stored one (off: matched by kid alone)",
+  "redaction_authorized": "policy, 10a/10b: the declared redacted field is authorized for the re-signer",
+  "changed_fields_authorized": "policy, 10c-10e: every field changed between the received and delivered body is authorized"
+ },
+ "controls": {
+  "10b-redaction-policy-other-field-only": {"disable": "redaction_authorized",
+   "expected": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit"}}},
+  "10c-received-body-shows-undeclared-change": {"disable": "changed_fields_authorized",
+   "expected": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit", "changed": ["/card", "/total"]}}},
+  "11-response-to-another-request": {"input": {"request_from": "01-pass-through-reordered-with-via"},
+   "expected": {"verified": true, "chain": ["res"]}},
+  "12b-field-digests-undeclared-hide": {"disable": "hidden_field_declared",
+   "expected": {"field_digests": {"verified": true, "hidden": ["/card", "/total"]}, "policy": {"decision": "refuse", "reason": "redaction_not_authorized", "fields": ["/total"]}}},
+  "12c-field-digests-value-changed": {"disable": "field_value_match",
+   "expected": {"field_digests": {"verified": true, "hidden": []}, "policy": {"decision": "permit"}}},
+  "12d-field-digests-required-field-hidden": {"disable": "field_hideable",
+   "expected": {"field_digests": {"verified": true, "hidden": ["/card", "/currency"]}, "policy": {"decision": "refuse", "reason": "redaction_not_authorized", "fields": ["/currency"]}}},
+  "13c-rotated-key-thumbprint-mismatch": {"disable": "stored_thumbprint",
+   "expected": {"verified": false, "reason": "signature_invalid"}},
+  "13d-rotated-key-nothing-stored": {"input": {"key_record_from": "13a-rotated-key-stored-jwk"},
+   "expected": {"verified": true, "chain": ["res"], "key_source": "stored_jwk"}},
+  "14a-request-signature-copied-to-another-uri": {"disable": "request_signature",
+   "expected": {"verified": true, "chain": ["res"]}},
+  "14b-request-signature-copied-to-another-body": {"disable": "request_signature",
+   "expected": {"verified": true, "chain": ["res"]}},
+  "15a-field-digests-duplicate-member": {"disable": "duplicate_member_name",
+   "expected": {"field_digests": {"verified": true, "hidden": []}, "policy": {"decision": "permit"}}},
+  "15b-field-digests-unsigned-member-added": {"disable": "field_signed",
+   "expected": {"field_digests": {"verified": true, "hidden": []}, "policy": {"decision": "permit"}}}
+ }
+}
