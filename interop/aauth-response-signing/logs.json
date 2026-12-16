@@ -1,0 +1,32 @@
+{
+ "logs": [
+  {
+   "log_id": "log-1",
+   "jwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "N14cCigFWvQwfXGTXKQZZATnPJrEKfGx3uyO8pMvmtE",
+    "kid": "log-1",
+    "alg": "Ed25519",
+    "use": "sig",
+    "roles": [
+     "transparency-log"
+    ]
+   }
+  },
+  {
+   "log_id": "log-2",
+   "jwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "CuLMiKJhmErJDZS6Sk1rqOq3PmtX-yiUfO496HUfuYI",
+    "kid": "log-2",
+    "alg": "Ed25519",
+    "use": "sig",
+    "roles": [
+     "transparency-log"
+    ]
+   }
+  }
+ ]
+}

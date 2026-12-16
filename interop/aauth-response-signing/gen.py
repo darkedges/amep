@@ -263,6 +263,97 @@ for name, record, note in [
     m = Msg(body(ORDER)); m.sign("res", "resource-old", RES_ITEMS)
     F[name] = {**m.fixture(note), **({"key_record": record} if record else {})}
 
+# 13e-13i: a transparency log for the resource's key sets (Nicholas Irving, 16 Dec: the follow-up to point 3). The resource
+# appends each version of its key set to an append-only Merkle log (RFC 9162 hashing) and the agent keeps, with the
+# signature, the key's thumbprint and the log's receipt: the logged entry, its inclusion proof and the signed tree head.
+# An auditor brings a tree head it saw earlier and the log's consistency proof to the receipt's tree head. The log is
+# simulated here so the checks can be run; its format is left to profiles.
+LOG_KEYS = {k: key(k, ["transparency-log"]) for k in ("log-1", "log-2")}
+CANON = lambda o: json.dumps(o, sort_keys=True, separators=(",", ":")).encode()  # noqa: E731
+H = lambda b: hashlib.sha256(b).digest()  # noqa: E731
+
+
+def mth(leaves: list[bytes]) -> bytes:
+    """RFC 9162 2.1.1 Merkle Tree Hash over leaf entries."""
+    if not leaves:
+        return H(b"")
+    if len(leaves) == 1:
+        return H(b"\x00" + leaves[0])
+    k = 1 << (len(leaves) - 1).bit_length() - 1
+    return H(b"\x01" + mth(leaves[:k]) + mth(leaves[k:]))
+
+
+def inclusion_path(m: int, leaves: list[bytes]) -> list[bytes]:
+    """RFC 9162 2.1.3.1."""
+    if len(leaves) <= 1:
+        return []
+    k = 1 << (len(leaves) - 1).bit_length() - 1
+    return inclusion_path(m, leaves[:k]) + [mth(leaves[k:])] if m < k else inclusion_path(m - k, leaves[k:]) + [mth(leaves[:k])]
+
+
+def consistency_path(m: int, leaves: list[bytes], whole=True) -> list[bytes]:
+    """RFC 9162 2.1.4.1 (SUBPROOF)."""
+    if m == len(leaves):
+        return [] if whole else [mth(leaves)]
+    k = 1 << (len(leaves) - 1).bit_length() - 1
+    if m <= k:
+        return consistency_path(m, leaves[:k], whole) + [mth(leaves[k:])]
+    return consistency_path(m - k, leaves[k:], False) + [mth(leaves[:k])]
+
+
+def log_entry(logged_at: int, version: int, kids: list[str]) -> bytes:
+    return CANON({"key_set": {"keys": [KEYS[k][1] for k in kids], "version": version}, "logged_at": logged_at})
+
+
+def tree_head(log_id: str, leaves: list[bytes], timestamp: int) -> tuple[bytes, str]:
+    th = CANON({"log_id": log_id, "root_hash": B64(mth(leaves)), "timestamp": timestamp, "tree_size": len(leaves)})
+    return th, B64(LOG_KEYS[log_id][0].sign(th))
+
+
+def receipt(log_id: str, leaves: list[bytes], index: int, timestamp: int) -> dict:
+    th, sig = tree_head(log_id, leaves, timestamp)
+    return {"log_id": log_id, "leaf_b64": B64(leaves[index]), "leaf_index": index,
+            "inclusion_path": [B64(h) for h in inclusion_path(index, leaves)], "tree_head_b64": B64(th), "tree_head_signature": sig}
+
+
+def audit(log_id: str, seen: list[bytes], seen_at: int, leaves: list[bytes]) -> dict:
+    """The auditor's checkpoint (a tree head over `seen`) and the log's consistency proof from it to `leaves`."""
+    th, sig = tree_head(log_id, seen, seen_at)
+    return {"checkpoint_b64": B64(th), "checkpoint_signature": sig,
+            "consistency_path": [B64(h) for h in consistency_path(len(seen), leaves)]}
+
+
+DAY = 86400
+LOG1 = [log_entry(CREATED - 2 * DAY, 1, ["resource-1", "resource-old"]),
+        log_entry(CREATED - DAY, 2, ["resource-1", "resource-edge", "resource-old"]),
+        log_entry(CREATED + DAY, 3, ["resource-1", "resource-edge"])]          # resource-old rotated out, as in keys.json
+FORKED = [log_entry(CREATED - 2 * DAY, 1, ["resource-old"])] + LOG1[1:]       # a second history log-1 signs (13h)
+LOG2 = [log_entry(CREATED - DAY, 1, ["resource-1"]),
+        log_entry(CREATED + 3600, 2, ["resource-1", "resource-old"])]         # resource-old first logged after the response
+AUDIT1 = audit("log-1", LOG1[:2], CREATED - DAY + 60, LOG1)
+LOG1_HEAD_AT, LOG2_HEAD_AT = CREATED + DAY + 60, CREATED + 3600 + 60
+tampered = receipt("log-1", LOG1, 1, LOG1_HEAD_AT)
+tampered["inclusion_path"][0] = B64(bytes([base64.b64decode(tampered["inclusion_path"][0])[0] ^ 1]) +
+                                    base64.b64decode(tampered["inclusion_path"][0])[1:])
+for name, rcpt, aud, note in [
+        ("13e-transparency-log-receipt-verifies", receipt("log-1", LOG1, 1, LOG1_HEAD_AT), AUDIT1,
+         "Transparency log (Nicholas Irving): resource-old rotated out of keys.json. The agent stored its thumbprint and "
+         "log-1's receipt for key set version 2, which holds it and was logged a day before the signature."),
+        ("13f-transparency-log-key-not-in-logged-set", receipt("log-1", LOG1, 2, LOG1_HEAD_AT), AUDIT1,
+         "Transparency log: a valid receipt, but for key set version 3, which doesn't hold resource-old."),
+        ("13g-transparency-log-key-logged-after-signature", receipt("log-2", LOG2, 1, LOG2_HEAD_AT),
+         audit("log-2", LOG2[:1], CREATED - DAY + 60, LOG2),
+         "Transparency log: log-2 first logged a key set holding resource-old an hour after the response was signed."),
+        ("13h-transparency-log-consistency-proof-fails", receipt("log-1", FORKED, 1, LOG1_HEAD_AT),
+         {**AUDIT1, "consistency_path": [B64(h) for h in consistency_path(2, FORKED)]},
+         "Transparency log: log-1 signed a second history whose first entry differs. The receipt is valid for that history's "
+         "tree head, but the auditor's earlier checkpoint isn't consistent with it."),
+        ("13i-transparency-log-receipt-invalid", tampered, AUDIT1,
+         "Transparency log: version 2's receipt with one inclusion-path hash changed, so the proof doesn't lead to the "
+         "signed root hash.")]:
+    m = Msg(body(ORDER)); m.sign("res", "resource-old", RES_ITEMS)
+    F[name] = {**m.fixture(note), "key_record": {"kid": "resource-old", "jkt": jkt(OLD), "log_receipt": rcpt}, "log_audit": aud}
+
 # 14a-14b: the request's own signature (Nicholas Irving, point 1). The response covers "signature";req;key="req", so it is
 # bound to that signature's value, not to the request it arrives with. Copying the agent's signature headers onto another
 # request leaves the response signature valid; only checking the request signature against the request it's matched
@@ -321,6 +412,7 @@ F["15b-field-digests-unsigned-member-added"] = {
 
 os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
 json.dump({"keys": [KEYS[k][1] for k in PUBLISHED]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)
+json.dump({"logs": [{"log_id": k, "jwk": LOG_KEYS[k][1]} for k in LOG_KEYS]}, open(os.path.join(HERE, "logs.json"), "w"), indent=1)
 for n, f in F.items():
     json.dump(f, open(os.path.join(HERE, "fixtures", n + ".json"), "w"), indent=1)
 print(f"wrote {len(F)} fixtures")

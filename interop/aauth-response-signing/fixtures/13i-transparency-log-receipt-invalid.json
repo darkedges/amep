@@ -1,0 +1,61 @@
+{
+ "note": "Transparency log: version 2's receipt with one inclusion-path hash changed, so the proof doesn't lead to the signed root hash.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-old\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:sejbwtHTSB1710PV6N3yNBUues37sPR6QX5EM0aQDk5vXzlDB7I93x7BQLVcPXmkNh/fVcusGxHiwUp+lXfpBQ==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIn0="
+ },
+ "key_record": {
+  "kid": "resource-old",
+  "jkt": "j48r5pDjoIPLKTJGJdhlgwQ43e5OH8-sY9b2b8-tOX4",
+  "log_receipt": {
+   "log_id": "log-1",
+   "leaf_b64": "eyJrZXlfc2V0Ijp7ImtleXMiOlt7ImFsZyI6IkVkMjU1MTkiLCJjcnYiOiJFZDI1NTE5Iiwia2lkIjoicmVzb3VyY2UtMSIsImt0eSI6Ik9LUCIsInJvbGVzIjpbInJlc291cmNlIl0sInVzZSI6InNpZyIsIngiOiJGYUNXaGoxWl9IQ3ZjN2tuSTBXWVBvV3Zwa09KbmZCTW5sVUlyWnN3NHNnIn0seyJhbGciOiJFZDI1NTE5IiwiY3J2IjoiRWQyNTUxOSIsImtpZCI6InJlc291cmNlLWVkZ2UiLCJrdHkiOiJPS1AiLCJyb2xlcyI6WyJyZXNvdXJjZSJdLCJ1c2UiOiJzaWciLCJ4IjoiQlkyTkY4bk1ZQWtacWJrYTByYnh3V2VYX3NmMGxyZEp3WXgtNFBCaEVtVSJ9LHsiYWxnIjoiRWQyNTUxOSIsImNydiI6IkVkMjU1MTkiLCJraWQiOiJyZXNvdXJjZS1vbGQiLCJrdHkiOiJPS1AiLCJyb2xlcyI6WyJyZXNvdXJjZSJdLCJ1c2UiOiJzaWciLCJ4Ijoid3gwekZka19fejhhcU0zRXc1NkJBS1hhVVRQWHNnMktSUUhDNEwtZ2wwTSJ9XSwidmVyc2lvbiI6Mn0sImxvZ2dlZF9hdCI6MTc2NzEzOTIwMH0=",
+   "leaf_index": 1,
+   "inclusion_path": [
+    "t5Znf+Dxy4fJOZw+hmmPC5Xb/mmhZ7zI2oTpSu+OTXs=",
+    "Ces3DwuwiIZxXLXUCJoK65SGBdPjEdB7OW/yN1iHxYg="
+   ],
+   "tree_head_b64": "eyJsb2dfaWQiOiJsb2ctMSIsInJvb3RfaGFzaCI6InI0cmVHVERVRHdQNGNYWEZyNVhXNlpvb2V2MURzTjdubk5DYVNwU1ZMWWs9IiwidGltZXN0YW1wIjoxNzY3MzEyMDYwLCJ0cmVlX3NpemUiOjN9",
+   "tree_head_signature": "vgo5yOoQkMxQm9vMv15SCQi53a5ljkIleDQ0XNHb7LKmY9N+3gIGfIiE4F0WwMvkz5RELaFEMlD70/kOkLL0AQ=="
+  }
+ },
+ "log_audit": {
+  "checkpoint_b64": "eyJsb2dfaWQiOiJsb2ctMSIsInJvb3RfaGFzaCI6IkJKNWNmSExya0xzQm1VcS9PL2hFVUF4MTNXR1ZlNWczNkJRUjBzYmVNajA9IiwidGltZXN0YW1wIjoxNzY3MTM5MjYwLCJ0cmVlX3NpemUiOjJ9",
+  "checkpoint_signature": "8V8JXQPWOmRnWZnlCS0CIVkwS88Jnq3U+Hq3J2XsCb1Dt5HGZXUNZ4Y7NuIou77omOAojef0eDAosyjhyIO0DQ==",
+  "consistency_path": [
+   "Ces3DwuwiIZxXLXUCJoK65SGBdPjEdB7OW/yN1iHxYg="
+  ]
+ }
+}
