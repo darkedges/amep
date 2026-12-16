@@ -5,6 +5,8 @@ except for the 10a/10b pair, which carries an explicit policy input and is check
 
 Run:  python3 -I check.py            (checks every fixture in fixtures/ against expected.json)
       python3 -I check.py FIXTURE    (one fixture, prints the result)
+      python3 -I check.py --controls (negative controls: each failing case in controls.json re-run with its one rule
+                                      off, or its one input put back, must give the result written there)
 
 Rules implemented:
 - 6.1  A response no intermediary modified verifies end to end.
@@ -35,6 +37,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODS = ("none", "redact", "narrow")
+# Rules switched off for a negative control (--controls only; always empty in a normal run). Names as in controls.json.
+OFF: set[str] = set()
 
 
 # ---- a minimal RFC 8941 reader for the shapes these fixtures use ----
@@ -137,7 +141,8 @@ def resolve_key(fx: dict, kid: str, keys: dict):
         return None, None, "unknown_key"
     if "jwk" in rec:
         return rec["jwk"], "stored_jwk", None
-    match = [k for k in rec.get("past_keys", []) if k.get("kid") == kid and jkt(k) == rec.get("jkt")]
+    match = [k for k in rec.get("past_keys", []) if k.get("kid") == kid
+             and ("stored_thumbprint" in OFF or jkt(k) == rec.get("jkt"))]
     return (match[0], "past_keys", None) if match else (None, None, "stored_thumbprint_mismatch")
 
 
@@ -146,7 +151,9 @@ def check_request(req: dict, keys: dict) -> dict | None:
     "signature";req;key="req" is bound to that signature's value only, so a signature copied onto another request
     (14a: another URI; 14b: another body) leaves the response signature valid; this check is what catches it.
     Returns None when the request signature holds, else the failure."""
-    hdrs = {n.lower(): v for n, v in req.get("headers", [])}
+    if "request_signature" in OFF:
+        return None
+    hdrs ={n.lower(): v for n, v in req.get("headers", [])}
     content = base64.b64decode(req["body_b64"]) if req.get("body_b64") else b""
     if content and hdrs.get("content-digest") != f"sha-256=:{base64.b64encode(hashlib.sha256(content).digest()).decode()}:":
         return {"verified": False, "reason": "request_content_digest_mismatch"}
@@ -277,48 +284,59 @@ def check_field_digests(fx: dict, jwks: dict) -> dict:
     digests = json.loads(base64.b64decode(headers["aauth-field-digests"]))
     salts = json.loads(base64.b64decode(headers.get("aauth-field-salts", "e30=")))
     dups = duplicate_members(base64.b64decode(fx["response"]["body_b64"]))
-    if dups:   # before any digest is compared: parsers disagree on which value a duplicate name has
+    if dups and "duplicate_member_name" not in OFF:   # before any digest is compared: parsers disagree on which value a duplicate name has
         return {"verified": False, "reason": "duplicate_member_name", "fields": dups}
     delivered = json.loads(base64.b64decode(fx["response"]["body_b64"]))
     present = {"/" + k.replace("~", "~0").replace("/", "~1"): v for k, v in delivered.items()}
     unsigned = sorted(p for p in present if p not in digests)
-    if unsigned:
+    if unsigned and "field_signed" not in OFF:
         return {"verified": False, "reason": "field_not_signed", "fields": unsigned}
+    present = {p: v for p, v in present.items() if p in digests}   # a no-op unless field_signed is off
     bad = sorted(p for p, v in present.items() if p not in salts or base64.b64encode(hashlib.sha256(
         base64.b64decode(salts[p]) + p.encode() + json.dumps(v, separators=(",", ":")).encode()).digest()).decode()
         != digests[p]["digest"])
-    if bad:
+    if bad and "field_value_match" not in OFF:
         return {"verified": False, "reason": "field_value_mismatch", "fields": bad}
     hidden = sorted(p for p in digests if p not in present)
     fixed = [p for p in hidden if not digests[p].get("hideable")]
-    if fixed:
+    if fixed and "field_hideable" not in OFF:
         return {"verified": False, "reason": "field_not_hideable", "fields": fixed}
     declared = set(json.loads(base64.b64decode(headers["aauth-hidden"]))) if "aauth-hidden" in headers and "gw" in sigs else set()
     undeclared = [p for p in hidden if p not in declared]
-    if undeclared:
+    if undeclared and "hidden_field_declared" not in OFF:
         return {"verified": False, "reason": "hidden_field_not_declared", "fields": undeclared}
     return {"verified": True, "hidden": hidden}
 
 
+class _Duplicates:
+    """What duplicate_members' object_pairs_hook returns, in place of a dict, for an object that has a duplicate
+    member name in it or anywhere below it: the JSON Pointers of those names, relative to the object."""
+    __slots__ = ("pointers",)
+
+    def __init__(self, pointers: list[str]):
+        self.pointers = pointers
+
+
 def duplicate_members(raw: bytes) -> list[str]:
-    """JSON Pointers of member names that occur more than once in one object, at any depth (15a)."""
-    found = []
+    """JSON Pointers of member names that occur more than once in one object, at any depth (15a). The parser builds
+    objects innermost first, so each object's hook already sees what was found below it and only adds its own prefix."""
+    def ptr(k: str) -> str:
+        return "/" + k.replace("~", "~0").replace("/", "~1")
 
-    def walk(v, path):
-        if isinstance(v, list) and v and isinstance(v[0], tuple) and getattr(v, "is_object", False):
-            names = [k for k, _ in v]
-            found.extend(path + "/" + k.replace("~", "~0").replace("/", "~1") for k in sorted({n for n in names if names.count(n) > 1}))
-            for k, x in v:
-                walk(x, path + "/" + k.replace("~", "~0").replace("/", "~1"))
-        elif isinstance(v, list):
-            for i, x in enumerate(v):
-                walk(x, f"{path}/{i}")
+    def found(v, path: str) -> list[str]:
+        if isinstance(v, _Duplicates):
+            return [path + p for p in v.pointers]
+        if isinstance(v, list):   # arrays aren't passed to the hook, so look inside them here
+            return [p for i, x in enumerate(v) for p in found(x, f"{path}/{i}")]
+        return []
 
-    class Obj(list):
-        is_object = True
+    def hook(pairs):
+        names = [k for k, _ in pairs]
+        out = [ptr(n) for n in sorted({n for n in names if names.count(n) > 1})]
+        out += [p for k, v in pairs for p in found(v, ptr(k))]
+        return _Duplicates(out) if out else dict(pairs)
 
-    walk(json.loads(raw, object_pairs_hook=Obj), "")
-    return sorted(found)
+    return sorted(set(found(json.loads(raw, object_pairs_hook=hook), "")))
 
 
 def field_digest_policy(fx: dict, fd: dict) -> dict:
@@ -366,12 +384,14 @@ def policy_check(fx: dict, chain: dict) -> dict:
         if not signed or signed.group(1) != f"sha-256=:{base64.b64encode(hashlib.sha256(received).digest()).decode()}:":
             return {"decision": "refuse", "reason": "received_body_digest_mismatch"}
         changed = changed_pointers(json.loads(received), json.loads(base64.b64decode(fx["response"]["body_b64"])))
-        if set(changed) - allowed:
+        if set(changed) - allowed and "changed_fields_authorized" not in OFF:
             return {"decision": "refuse", "reason": "change_outside_authorized_fields", "changed": changed}
         return {"decision": "permit", "changed": changed}
     if fx["policy"].get("require_independent_verification"):
         return {"decision": "indeterminate", "reason": "received_body_unavailable"}
-    return {"decision": "permit"} if red["field"] in allowed else {"decision": "refuse", "reason": "redaction_not_authorized"}
+    if red["field"] in allowed or "redaction_authorized" in OFF:
+        return {"decision": "permit"}
+    return {"decision": "refuse", "reason": "redaction_not_authorized"}
 
 
 def signed_response_sha256(fx: dict) -> str:
@@ -386,31 +406,72 @@ def pair_check(a: dict, b: dict) -> tuple[bool, str]:
     return ok, f"signed response sha-256 {ha} / {hb}; fields that differ: {differ}"
 
 
+def result(fx: dict, jwks: dict) -> dict:
+    """The result compared with expected.json: the field-digest finding (and its policy finding when it verifies), the
+    signature-chain finding and the policy finding for a fixture with a policy input, else the signature-chain finding."""
+    if fx.get("profile") == "field-digests":
+        fd = check_field_digests(fx, jwks)
+        return {"field_digests": fd, **({"policy": field_digest_policy(fx, fd)} if fd.get("verified") else {})}
+    got = check(fx, jwks)
+    return {"signature_chain": got, "policy": policy_check(fx, got)} if "policy" in fx else got
+
+
+def controls(jwks: dict, expected: dict, load) -> int:
+    """Negative controls (controls.json). Each case must first give its expected.json result; then, with its one rule
+    off (or its one input put back), it must give the control's result instead. Then, with each rule off in turn, every
+    fixture that rule isn't listed for must still give its expected.json result, so the rule decides only its own cases."""
+    spec = json.load(open(os.path.join(HERE, "controls.json")))
+    bad = 0
+    for name, c in sorted(spec["controls"].items()):
+        fx, inp = load(name), c.get("input", {})
+        before = result(fx, jwks)
+        if "request_from" in inp:
+            fx = {**fx, "request": load(inp["request_from"])["request"]}
+        if "key_record_from" in inp:
+            fx = {**fx, "key_record": load(inp["key_record_from"])["key_record"]}
+        if "disable" in c:
+            assert c["disable"] in spec["rules"], c["disable"]
+            OFF.add(c["disable"])
+        try:
+            got = result(fx, jwks)
+        finally:
+            OFF.clear()
+        ok = before == expected[name] and got == c["expected"] and got != before
+        bad += not ok
+        how = f"off: {c['disable']}" if "disable" in c else "with " + ", ".join(f"{k} {v[:3]}" for k, v in inp.items())
+        print(f"{'ok  ' if ok else 'FAIL'} {name.split('-')[0]:4} {how:38} {json.dumps(got)}")
+    for rule in spec["rules"]:
+        own = {n for n, c in spec["controls"].items() if c.get("disable") == rule}
+        OFF.add(rule)
+        try:
+            moved = [n for n in sorted(expected) if n not in own and result(load(n), jwks) != expected[n]]
+        finally:
+            OFF.clear()
+        bad += bool(moved)
+        print(f"{'ok  ' if not moved else 'FAIL'} off: {rule:27} the other {len(expected) - len(own)} fixtures as expected"
+              + (f"; changed: {moved}" if moved else ""))
+    print(f"{len(spec['controls']) + len(spec['rules']) - bad}/{len(spec['controls']) + len(spec['rules'])} controls as expected")
+    return 1 if bad else 0
+
+
 def main(argv: list[str]) -> int:
     jwks = json.load(open(os.path.join(HERE, "keys.json")))
+    load = lambda n: json.load(open(os.path.join(HERE, "fixtures", n + ".json")))  # noqa: E731
+    if argv and argv[0] == "--controls":
+        return controls(jwks, json.load(open(os.path.join(HERE, "expected.json"))), load)
     if argv:
         print(json.dumps(check(json.load(open(argv[0])), jwks), indent=1))
         return 0
     expected = json.load(open(os.path.join(HERE, "expected.json")))
     bad = 0
-    load = lambda n: json.load(open(os.path.join(HERE, "fixtures", n + ".json")))  # noqa: E731
     for name in sorted(expected):
-        fx = load(name)
-        if fx.get("profile") == "field-digests":
-            fd = check_field_digests(fx, jwks)
-            got = {"field_digests": fd, **({"policy": field_digest_policy(fx, fd)} if fd.get("verified") else {})}
-            ok = got == expected[name]
-            bad += not ok
-            print(f"{'ok  ' if ok else 'FAIL'} {name:42} {json.dumps(got)}")
-            continue
-        got = check(fx, jwks)
-        if "policy" in fx:   # two findings, compared independently
-            got = {"signature_chain": got, "policy": policy_check(fx, got)}
+        got = result(load(name), jwks)
+        if "signature_chain" in got:   # two findings, compared independently
             for part in ("signature_chain", "policy"):
                 print(f"{'ok  ' if got[part] == expected[name][part] else 'FAIL'} {name + ' ' + part:42} {json.dumps(got[part])}")
         ok = got == expected[name]
         bad += not ok
-        if "policy" not in fx:
+        if "signature_chain" not in got:
             print(f"{'ok  ' if ok else 'FAIL'} {name:42} {json.dumps(got)}")
     print(f"{len(expected) - bad}/{len(expected)} fixtures as expected")
     pair_bad = 0
