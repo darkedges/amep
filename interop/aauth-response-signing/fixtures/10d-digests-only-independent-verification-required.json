@@ -1,0 +1,59 @@
+{
+ "note": "10d (Dan, AgentAction.dev): the same response as 10c, with only digests and gw-1's declaration. The policy requires independent verification, so the change is indeterminate rather than permitted.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:rIUm5j3QvT//9JTWgEGI2UPYO0/xGwhTkrJ5l5a+VZ8=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\", gw=(\"signature\";key=\"res\" \"aauth-received-digest\";key=\"gw\" \"content-digest\" \"content-type\" \"@status\");created=1767225600;keyid=\"gw-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:qmsMibkfb9UX4gTFp2ZeaX2FfeTM3S0NuE6eeAf1A5AoHBpzX/RljhaS8XchuqkopEU0BOfG/7lDITb5Q+ARAA==:, gw=:ekw1RxNzepiVRieQ5gNM1IsYxwa5LY6yv+0OXEcuB9nw/BtjbWjM6atCFjRcwBA4DUoPOmHPqnJdRIlqqrGEBA==:"
+   ],
+   [
+    "aauth-received-digest",
+    "gw=\"sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:\";mod=redact"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IioqKiotKioqKi0qKioqLTExMTEiLCJ0b3RhbCI6IjAuMDAiLCJjdXJyZW5jeSI6IkdCUCJ9"
+ },
+ "redaction": {
+  "signer": "gw",
+  "field": "/card"
+ },
+ "policy": {
+  "authorizations": [
+   {
+    "keyid": "gw-1",
+    "may": "redact",
+    "fields": [
+     "/card"
+    ]
+   }
+  ],
+  "require_independent_verification": true
+ }
+}

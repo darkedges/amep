@@ -13,7 +13,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CREATED = 1767225600
-REQUEST = {"method": "GET", "target_uri": "https://api.shop.example/orders/42"}
 ORDER = {"order": "42", "card": "4111-1111-1111-1111", "total": "126.00", "currency": "GBP"}
 
 
@@ -25,10 +24,26 @@ def key(kid: str, roles: list[str]):
 
 
 KEYS = {k: key(k, r) for k, r in [("resource-1", ["resource"]), ("resource-edge", ["resource"]), ("gw-1", ["intermediary"]),
-                                  ("gw-2", ["intermediary"])]}
+                                  ("gw-2", ["intermediary"]), ("agent-1", ["agent"])]}
 B64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
 DIGEST = lambda body: f"sha-256=:{B64(hashlib.sha256(body).digest())}:"  # noqa: E731
-RES_ITEMS = ['"@status"', '"content-type"', '"content-digest"', '"@method";req', '"@target-uri";req']
+
+
+def signed_request(created: int) -> dict:
+    """The agent's signed request. The response binds to it through "signature";req (section 3), so a signed response
+    can't be presented with another request, even one with the same method and target URI (Loek Janssen)."""
+    method, uri = "GET", "https://api.shop.example/orders/42"
+    items, rest = ['"@method"', '"@target-uri"'], f';created={created};keyid="agent-1";alg="ed25519"'
+    b = "\n".join([f'"@method": {method}', f'"@target-uri": {uri}', f'"@signature-params": ({" ".join(items)}){rest}'])
+    sig = KEYS["agent-1"][0].sign(b.encode())
+    return {"method": method, "target_uri": uri,
+            "headers": [["signature-input", f"req=({' '.join(items)}){rest}"], ["signature", f"req=:{B64(sig)}:"]]}
+
+
+REQUEST = signed_request(CREATED)
+OTHER_REQUEST = signed_request(CREATED + 60)   # same method and URI, a minute later
+# The resource covers the request's signature, not its method and target URI (section 3).
+RES_ITEMS = ['"@status"', '"content-type"', '"content-digest"', '"signature";req;key="req"']
 
 
 def resign_items(label: str, upstream: str) -> list[str]:
@@ -40,14 +55,13 @@ class Msg:
         self.status, self.body = status, body
         self.h = {"content-type": ctype, "content-digest": DIGEST(body), **(extra or {})}
         self.inputs, self.sigs, self.rdig = [], [], []
+        self.request = REQUEST
 
     def value(self, cid: str) -> str:
         if cid == '"@status"':
             return str(self.status)
-        if cid == '"@method";req':
-            return REQUEST["method"]
-        if cid == '"@target-uri";req':
-            return REQUEST["target_uri"]
+        if cid == '"signature";req;key="req"':
+            return dict(self.request["headers"])["signature"].split("=", 1)[1]
         if cid.startswith('"signature";key='):
             lab = cid.split('"')[3]
             return next(v for k, v in self.sigs if k == lab)
@@ -91,7 +105,7 @@ class Msg:
         if self.rdig:
             h["aauth-received-digest"] = ", ".join(f"{k}={v}" for k, v in self.rdig)
         names = order or list(h)
-        return {"note": note, "request": REQUEST, "response": {"status": self.status, "headers": [[n, h[n]] for n in names],
+        return {"note": note, "request": self.request, "response": {"status": self.status, "headers": [[n, h[n]] for n in names],
                                                                "body_b64": B64(self.body)}}
 
 
@@ -146,6 +160,34 @@ for name, fields, note in [
          "Same signed response as 10a; signature chain verifies; policy refuses.")]:
     F[name] = {**m.fixture(note), "redaction": dict(REDACTION),
                "policy": {"authorizations": [{"keyid": "gw-1", "may": "redact", "fields": fields}]}}
+
+# 10c-10e: the checker is given the body the gateway received, checks it against the gateway's signed received digest,
+# and works out the changed fields itself, so it doesn't rest on the redaction the gateway declares. Design from
+# Nicholas Irving's independent implementation (darkedges/aauth-response-signer); the digests-only twin is Dan's
+# (AgentAction.dev). gw-1 is authorized to redact /card only.
+CARD_ONLY = {"authorizations": [{"keyid": "gw-1", "may": "redact", "fields": ["/card"]}]}
+padded = {**redacted, "total": "0.00"}   # declares a /card redaction, but also changes /total
+m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.resign("gw", "gw-1", "res", body(padded), "redact")
+F["10c-received-body-shows-undeclared-change"] = {
+    **m.fixture("10c (design: Nicholas Irving; case: Dan, AgentAction.dev): gw-1 declares a /card redaction but also "
+                "changed /total. Given the body gw-1 received, the checker derives the change itself and refuses."),
+    "redaction": dict(REDACTION), "policy": CARD_ONLY, "received_body_b64": B64(body(ORDER))}
+F["10d-digests-only-independent-verification-required"] = {
+    **m.fixture("10d (Dan, AgentAction.dev): the same response as 10c, with only digests and gw-1's declaration. The "
+                "policy requires independent verification, so the change is indeterminate rather than permitted."),
+    "redaction": dict(REDACTION), "policy": {**CARD_ONLY, "require_independent_verification": True}}
+m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.resign("gw", "gw-1", "res", body(redacted), "redact")
+F["10e-received-body-matches-declared-redaction"] = {
+    **m.fixture("10e (control for 10c): gw-1 changed only /card, as declared and authorized. The derived change "
+                "matches, so policy permits."),
+    "redaction": dict(REDACTION), "policy": CARD_ONLY, "received_body_b64": B64(body(ORDER))}
+
+# 11: a valid signed response presented with another request to the same method and URI (Loek Janssen; section 9,
+# case 2). Covering only @method and @target-uri of the request would accept it; covering the request's signature
+# doesn't.
+m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.request = OTHER_REQUEST
+F["11-response-to-another-request"] = m.fixture("Section 9 case 2 (Loek Janssen): the resource's signed response to one "
+                                                "request, presented with a different request to the same URI.")
 
 os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
 json.dump({"keys": [v[1] for v in KEYS.values()]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)

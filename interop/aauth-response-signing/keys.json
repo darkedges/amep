@@ -43,6 +43,17 @@
    "roles": [
     "intermediary"
    ]
+  },
+  {
+   "kty": "OKP",
+   "crv": "Ed25519",
+   "x": "Er4Eg-vub6BNb3KU5ucw1uktTQehOUKyt5tSpQk-9Wo",
+   "kid": "agent-1",
+   "alg": "Ed25519",
+   "use": "sig",
+   "roles": [
+    "agent"
+   ]
   }
  ]
 }

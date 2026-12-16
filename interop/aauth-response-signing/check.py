@@ -92,6 +92,9 @@ def component_value(cid: str, view: dict, sigs: dict, rdig: dict) -> str | None:
     name = re.match(r'"([^"]+)"', cid).group(1)
     p = params(cid[cid.index('"', 1) + 1:])
     if "req" in p:
+        if name == "signature":   # section 3: the response covers the request's own signature
+            req_sigs = dict(dict_members(dict(view["request"].get("headers", [])).get("signature", "")))
+            return req_sigs.get(p.get("key"))
         return {"@method": view["request"]["method"], "@target-uri": view["request"]["target_uri"]}.get(name)
     if name == "@status":
         return str(view["status"])
@@ -133,7 +136,9 @@ def check(fx: dict, jwks: dict) -> dict:
     rdig_raw = dict_members(headers.get("aauth-received-digest", ""))
     rdig = {k: v for k, v in rdig_raw}
     # refinement 1: one chain
-    covers = {k: [params(c[c.index('"', 1) + 1:]).get("key") for c in s["items"] if c.startswith('"signature"')] for k, s in sigs.items()}
+    # a "signature";req component covers the request's signature, not an upstream response signature
+    covers = {k: [params(c[c.index('"', 1) + 1:]).get("key") for c in s["items"]
+                  if c.startswith('"signature"') and "req" not in params(c[c.index('"', 1) + 1:])] for k, s in sigs.items()}
     covered = [u for us in covers.values() for u in us]
     if len(set(covered)) != len(covered) or any(len(us) > 1 for us in covers.values()):
         return {"verified": False, "reason": "ambiguous_chain"}
@@ -181,12 +186,28 @@ def check(fx: dict, jwks: dict) -> dict:
     return out
 
 
-# ---- 10a/10b: a minimal section 7 policy check, kept separate from the signature-chain finding ----
+# ---- 10a-10e: a minimal section 7 policy check, kept separate from the signature-chain finding ----
 PAIRS = [("10a-redaction-policy-field-authorized", "10b-redaction-policy-other-field-only")]
 
 
+def changed_pointers(a, b, path="") -> list[str]:
+    """JSON Pointers (RFC 6901) of the members that differ between two JSON values."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for k in sorted(set(a) | set(b)):
+            p = path + "/" + str(k).replace("~", "~0").replace("/", "~1")
+            out += [p] if (k not in a or k not in b) else changed_pointers(a[k], b[k], p)
+        return out
+    return [] if a == b else [path or "/"]
+
+
 def policy_check(fx: dict, chain: dict) -> dict:
-    """Is the re-signer that made the declared redaction authorized, by the policy input, to redact that field?"""
+    """Is the change the re-signer made authorized by the policy input?
+
+    With received_body_b64 (10c, 10e) the checker doesn't take the declared redaction on trust: it checks the body the
+    re-signer received against that re-signer's signed AAuth-Received-Digest entry, and derives the changed fields by
+    comparing it with the body delivered. Without it, a policy that requires independent verification can't decide
+    (10d); otherwise the declared field is checked (10a, 10b)."""
     if not chain.get("verified"):
         return {"decision": "refuse", "reason": "signature_chain_not_verified"}
     red = fx["redaction"]
@@ -194,9 +215,21 @@ def policy_check(fx: dict, chain: dict) -> dict:
         return {"decision": "refuse", "reason": "redaction_not_declared"}
     hdrs = {n.lower(): v for n, v in fx["response"]["headers"]}
     kid = next(params(inner_list(raw)[1]).get("keyid") for k, raw in dict_members(hdrs["signature-input"]) if k == red["signer"])
-    ok = any(a.get("keyid") == kid and a.get("may") == "redact" and red["field"] in a.get("fields", [])
-             for a in fx["policy"].get("authorizations", []))
-    return {"decision": "permit"} if ok else {"decision": "refuse", "reason": "redaction_not_authorized"}
+    allowed = {f for a in fx["policy"].get("authorizations", [])
+               if a.get("keyid") == kid and a.get("may") == "redact" for f in a.get("fields", [])}
+    if "received_body_b64" in fx:
+        received = base64.b64decode(fx["received_body_b64"])
+        entry = dict(dict_members(hdrs.get("aauth-received-digest", ""))).get(red["signer"], "")
+        signed = re.match(r'"((?:[^"\\]|\\.)*)"', entry)
+        if not signed or signed.group(1) != f"sha-256=:{base64.b64encode(hashlib.sha256(received).digest()).decode()}:":
+            return {"decision": "refuse", "reason": "received_body_digest_mismatch"}
+        changed = changed_pointers(json.loads(received), json.loads(base64.b64decode(fx["response"]["body_b64"])))
+        if set(changed) - allowed:
+            return {"decision": "refuse", "reason": "change_outside_authorized_fields", "changed": changed}
+        return {"decision": "permit", "changed": changed}
+    if fx["policy"].get("require_independent_verification"):
+        return {"decision": "indeterminate", "reason": "received_body_unavailable"}
+    return {"decision": "permit"} if red["field"] in allowed else {"decision": "refuse", "reason": "redaction_not_authorized"}
 
 
 def signed_response_sha256(fx: dict) -> str:

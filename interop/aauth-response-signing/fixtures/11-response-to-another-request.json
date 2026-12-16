@@ -1,0 +1,39 @@
+{
+ "note": "Section 9 case 2 (Loek Janssen): the resource's signed response to one request, presented with a different request to the same URI.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225660;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:3aiIRWyEIBCp+YYAoSN0ML8khcr8ve+QtLEdWb3wHlkgOyHkM62MDDSk8q5rnPzqI7E2Mo4gG+HDKpbYI6aYDg==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:qmsMibkfb9UX4gTFp2ZeaX2FfeTM3S0NuE6eeAf1A5AoHBpzX/RljhaS8XchuqkopEU0BOfG/7lDITb5Q+ARAA==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIn0="
+ }
+}
