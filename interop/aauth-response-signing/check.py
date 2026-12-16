@@ -22,6 +22,12 @@ Rules implemented:
   and @target-uri, and content-digest when the request has content (Nicholas Irving, point 1; 14a-14b).
 - Field digests: duplicate member names, at any depth, are rejected before any digest is compared (Nicholas Irving,
   point 2; 15a).
+- Key set transparency log (13e-13i; not in the spec, a profile's choice): for a rotated-out key the agent stored a log
+  receipt in place of the JWK. Checked in order: the log's signed tree head and the entry's inclusion proof (RFC 9162
+  2.1.3; log_receipt_invalid), the consistency proof from an earlier checkpoint the agent or an auditor saw (RFC 9162
+  2.1.4; log_consistency_failed), a key with that kid and stored thumbprint in the logged key set
+  (key_not_in_logged_key_set), and the entry logged at or before the signature's created time
+  (key_logged_after_signature). The log keys are in logs.json.
 """
 from __future__ import annotations
 
@@ -131,9 +137,10 @@ def jkt(jwk: dict) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(m).digest()).decode().rstrip("=")
 
 
-def resolve_key(fx: dict, kid: str, keys: dict):
+def resolve_key(fx: dict, kid: str, keys: dict, created: int | None = None):
     """(jwk, source, failure reason). The published key set first; for a key that has rotated out of it, the agent's
-    stored record: the JWK as fetched, or its thumbprint plus a source of past keys (Loek Janssen, point 3)."""
+    stored record: the JWK as fetched, or its thumbprint plus a source of past keys (Loek Janssen, point 3), or its
+    thumbprint plus a receipt from a transparency log of the resource's key sets (13e-13i)."""
     if kid in keys:
         return keys[kid], "published", None
     rec = fx.get("key_record")
@@ -141,9 +148,109 @@ def resolve_key(fx: dict, kid: str, keys: dict):
         return None, None, "unknown_key"
     if "jwk" in rec:
         return rec["jwk"], "stored_jwk", None
+    if "log_receipt" in rec:
+        return logged_key(rec, fx.get("log_audit"), created)
     match = [k for k in rec.get("past_keys", []) if k.get("kid") == kid
              and ("stored_thumbprint" in OFF or jkt(k) == rec.get("jkt"))]
     return (match[0], "past_keys", None) if match else (None, None, "stored_thumbprint_mismatch")
+
+
+# ---- 13e-13i: a transparency log of the resource's key sets (RFC 9162 hashing; simulated, see README) ----
+LOGS: dict = {}   # log_id -> JWK, from logs.json
+
+
+def leaf_hash(entry: bytes) -> bytes:
+    return hashlib.sha256(b"\x00" + entry).digest()
+
+
+def node_hash(left: bytes, right: bytes) -> bytes:
+    return hashlib.sha256(b"\x01" + left + right).digest()
+
+
+def root_from_inclusion(index: int, size: int, leaf: bytes, path: list[bytes]) -> bytes | None:
+    """RFC 9162 2.1.3.2: the root an inclusion proof leads to, or None if the proof does not fit the tree."""
+    if index >= size:
+        return None
+    fn, sn, r = index, size - 1, leaf
+    for p in path:
+        if sn == 0:
+            return None
+        if fn & 1 or fn == sn:
+            r = node_hash(p, r)
+            if not fn & 1:
+                while fn and not fn & 1:
+                    fn, sn = fn >> 1, sn >> 1
+        else:
+            r = node_hash(r, p)
+        fn, sn = fn >> 1, sn >> 1
+    return r if sn == 0 else None
+
+
+def consistent(size1: int, root1: bytes, size2: int, root2: bytes, path: list[bytes]) -> bool:
+    """RFC 9162 2.1.4.2: does the consistency proof show the tree of size2 extends the tree of size1."""
+    if size1 > size2:
+        return False
+    if size1 == size2:
+        return not path and root1 == root2
+    if size1 == 0:
+        return not path
+    if size1 & (size1 - 1) == 0:   # an exact power of two: the old root is the first node of the path
+        path = [root1] + path
+    if not path:
+        return False
+    fn, sn = size1 - 1, size2 - 1
+    while fn & 1:
+        fn, sn = fn >> 1, sn >> 1
+    fr = sr = path[0]
+    for c in path[1:]:
+        if sn == 0:
+            return False
+        if fn & 1 or fn == sn:
+            fr, sr = node_hash(c, fr), node_hash(c, sr)
+            if not fn & 1:
+                while fn and not fn & 1:
+                    fn, sn = fn >> 1, sn >> 1
+        else:
+            sr = node_hash(sr, c)
+        fn, sn = fn >> 1, sn >> 1
+    return sn == 0 and fr == root1 and sr == root2
+
+
+def signed_tree_head(log_id: str, head_b64: str, sig_b64: str) -> dict | None:
+    """The tree head, if this log signed it."""
+    jwk = LOGS.get(log_id)
+    if jwk is None:
+        return None
+    head = base64.b64decode(head_b64)
+    try:
+        Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(jwk["x"] + "==")).verify(base64.b64decode(sig_b64), head)
+    except (InvalidSignature, ValueError):
+        return None
+    th = json.loads(head)
+    return th if th.get("log_id") == log_id else None
+
+
+def logged_key(rec: dict, audit: dict | None, created: int | None):
+    r = rec["log_receipt"]
+    entry = base64.b64decode(r["leaf_b64"])
+    th = signed_tree_head(r["log_id"], r["tree_head_b64"], r["tree_head_signature"])
+    if "log_receipt" not in OFF:
+        root = th and root_from_inclusion(r["leaf_index"], th["tree_size"], leaf_hash(entry),
+                                          [base64.b64decode(h) for h in r["inclusion_path"]])
+        if not th or root != base64.b64decode(th["root_hash"]):
+            return None, None, "log_receipt_invalid"
+    if audit and "log_consistency" not in OFF:
+        cp = signed_tree_head(r["log_id"], audit["checkpoint_b64"], audit["checkpoint_signature"])
+        if not th or not cp or not consistent(cp["tree_size"], base64.b64decode(cp["root_hash"]), th["tree_size"],
+                                              base64.b64decode(th["root_hash"]), [base64.b64decode(h) for h in audit["consistency_path"]]):
+            return None, None, "log_consistency_failed"
+    logged = json.loads(entry)
+    match = [k for k in logged["key_set"]["keys"] if k.get("kid") == rec["kid"] and jkt(k) == rec.get("jkt")]
+    if not match:
+        return None, None, "key_not_in_logged_key_set"
+    if "logged_before_signature" not in OFF and (created is None or logged["logged_at"] > created):
+        return None, None, "key_logged_after_signature"
+    return match[0], "transparency_log", None
 
 
 def check_request(req: dict, keys: dict) -> dict | None:
@@ -173,6 +280,11 @@ def check_request(req: dict, keys: dict) -> dict | None:
         except (InvalidSignature, TypeError, KeyError):
             return {"verified": False, "reason": "request_signature_invalid"}
     return None
+
+
+def created_of(sig: dict) -> int | None:
+    c = sig["params"].get("created")
+    return int(c) if c is not None and str(c).isdigit() else None
 
 
 def check(fx: dict, jwks: dict) -> dict:
@@ -216,7 +328,7 @@ def check(fx: dict, jwks: dict) -> dict:
             return {"verified": False, "reason": "ambiguous_chain"}
         seen.add(cur)
         s = sigs[cur]
-        k, src, why = resolve_key(fx, s["params"].get("keyid"), keys)
+        k, src, why = resolve_key(fx, s["params"].get("keyid"), keys, created_of(s))
         if why:
             return {"verified": False, "reason": why}
         if "raw_sig" not in s:
@@ -244,7 +356,7 @@ def check(fx: dict, jwks: dict) -> dict:
             mods[cur] = mod
         view = {**view, "headers": {**view["headers"], "content-digest": received}}
         cur = covers[cur][0]
-    if "resource" not in resolve_key(fx, sigs[chain[-1]]["params"]["keyid"], keys)[0].get("roles", []):
+    if "resource" not in resolve_key(fx, sigs[chain[-1]]["params"]["keyid"], keys, created_of(sigs[chain[-1]]))[0].get("roles", []):
         return {"verified": False, "reason": "chain_does_not_end_at_the_resource"}
     out = {"verified": True, "chain": chain}
     if mods:
@@ -456,6 +568,7 @@ def controls(jwks: dict, expected: dict, load) -> int:
 
 def main(argv: list[str]) -> int:
     jwks = json.load(open(os.path.join(HERE, "keys.json")))
+    LOGS.update({lg["log_id"]: lg["jwk"] for lg in json.load(open(os.path.join(HERE, "logs.json")))["logs"]})
     load = lambda n: json.load(open(os.path.join(HERE, "fixtures", n + ".json")))  # noqa: E731
     if argv and argv[0] == "--controls":
         return controls(jwks, json.load(open(os.path.join(HERE, "expected.json"))), load)
