@@ -56,12 +56,14 @@ The expected results for 12a–12d and 13a–13d were committed before any fixtu
 
 Loek Janssen's point 4: the response-signing text (section 4), AMEP's call statements and the AAuth Budgets draft each name what happened to a request in their own words, so a signed response and a later lookup can say different things about the same request. A proposed shared list, keeping "received and checked" apart from "done":
 
-| Shared word | Meaning | Response signing, section 4 | AMEP call statement (`disposition`) | AAuth Budgets draft |
+| Shared word | Meaning | Response signing, section 4 | AMEP call statement (`disposition`) | AAuth Budgets lookup |
 |---|---|---|---|---|
-| `received` | The request arrived and passed its checks; nothing is claimed about the effect yet | (none) | (none) | `202` with `status: pending` |
-| `refused` | Refused before anything ran, with a reason code | `refused` | `not_executed` with `dispatched: false` | `401` with `insufficient-budget` and `required` |
-| `done` | The effect was committed; a later signed record, not the acceptance | `executed` | `completed` | a response carrying `cost` |
-| `failed` | Ran and failed; says whether effects happened before the failure | `failed` | `failed_after_effects` (effects happened) or `not_executed` (none) | (none) |
-| `unknown` | Sent, and the outcome isn't known to this party | (none) | `outcome_unknown` | `reserved` with no `cost` yet; the agent assumes the full `reserved` |
+| `received` | The request arrived and passed its checks; nothing is claimed about the effect yet | (none) | (none) | `pending` (the request's `202` also says `status: pending`) |
+| `refused` | Refused before anything ran, with a reason code | `refused` | `not_executed` with `dispatched: false` | (no lookup word; the refusal is the request's own `401` with `insufficient-budget` and `required`) |
+| `done` | The effect was committed; a later signed record, not the acceptance | `executed` | `completed` | `completed` once the reservation ends; `pending` until then |
+| `failed` | Ran and failed; says whether effects happened before the failure | `failed` | `failed_after_effects` (effects happened) or `not_executed` (none) | `failed`, when the reservation ends; it doesn't say whether effects happened first |
+| `unknown` | Sent, and the outcome isn't known to this party | (none) | `outcome_unknown` | `unknown`, provisional: the resource has no record yet, but the original request may still arrive, so it doesn't mean the request never ran |
 
-The Budgets column is a reading of the draft, not its editors'. Loek's note mentions three words from the Budgets lookup that aren't confirmed here, so that column is open until its authors check it.
+The Budgets lookup words are `completed`, `pending` and `unknown`, from Assah Bismark's list post ([000055](https://lists.openid.net/pipermail/openid-specs-aauth/2026-December/000055.html)). Abay's reply ([000059](https://lists.openid.net/pipermail/openid-specs-aauth/2026-December/000059.html)) adds `failed`: a `pending` request ends as `completed` or `failed` when its reservation ends. The same reply says `unknown` is provisional, as in the last row. Budgets has no lookup word for `refused`, and `pending` covers both `received` and `done` until the reservation ends, so a Budgets lookup can't tell those two apart while it's open. The rows are our mapping of their words; corrections are welcome.
+
+**Proposed: "not authorized" apart from "prohibited".** Michael Good (list post, 16 Dec) points out that 10b is refused because no authorization covers the redaction, not because a rule forbids it. Policy engines report these two differently (XACML's NotApplicable against Deny), and an audit may want "not authorized" kept apart from "explicitly prohibited". So a `refused` outcome could carry which of the two it is. 10b is the "not authorized" kind, and its `redaction_not_authorized` reason already says that; none of the fixtures has an explicit prohibition yet, and no expected result changes.
