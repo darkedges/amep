@@ -24,7 +24,9 @@ def key(kid: str, roles: list[str]):
 
 
 KEYS = {k: key(k, r) for k, r in [("resource-1", ["resource"]), ("resource-edge", ["resource"]), ("gw-1", ["intermediary"]),
-                                  ("gw-2", ["intermediary"]), ("agent-1", ["agent"])]}
+                                  ("gw-2", ["intermediary"]), ("agent-1", ["agent"]),
+                                  ("resource-old", ["resource"])]}   # rotated out: not in keys.json (13a-13d)
+PUBLISHED = [k for k in KEYS if k != "resource-old"]
 B64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
 DIGEST = lambda body: f"sha-256=:{B64(hashlib.sha256(body).digest())}:"  # noqa: E731
 
@@ -189,8 +191,73 @@ m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS); m.request = OTHER_
 F["11-response-to-another-request"] = m.fixture("Section 9 case 2 (Loek Janssen): the resource's signed response to one "
                                                 "request, presented with a different request to the same URI.")
 
+# 12a-12d: per-field salted digests (Loek Janssen, point 1; like SD-JWT). The resource signs one salted digest per
+# field, keyed by JSON Pointer and marked hideable or not, in AAuth-Field-Digests; it signs no content-digest, since a
+# hide legitimately changes the body. The salts of the fields present travel in AAuth-Field-Salts (not signed). A
+# gateway hides by leaving a value and its salt out, and signs AAuth-Hidden, the pointers it hid. A changed value
+# matches no digest; a hide the gateway didn't declare, or of a field that may not be hidden, is caught from signed
+# data alone.
+HIDEABLE = {"/card", "/total"}
+SALT = lambda ptr: hashlib.sha256(f"aauth-test-salt-v1:{ptr}".encode()).digest()[:16]  # noqa: E731
+FD_ITEMS = ['"@status"', '"content-type"', '"aauth-field-digests"', '"signature";req;key="req"']
+HID_ITEMS = ['"signature";key="res"', '"aauth-hidden"', '"content-type"', '"@status"']
+
+
+def field_digest(ptr: str, value) -> str:
+    return B64(hashlib.sha256(SALT(ptr) + ptr.encode() + json.dumps(value, separators=(",", ":")).encode()).digest())
+
+
+def field_digest_response(hide: list[str], declare: list[str], change: dict | None = None) -> dict:
+    digests = {"/" + k: {"digest": field_digest("/" + k, v), "hideable": "/" + k in HIDEABLE} for k, v in ORDER.items()}
+    delivered = {k: v for k, v in {**ORDER, **(change or {})}.items() if "/" + k not in hide}
+    m = Msg(body(delivered), extra={"aauth-field-digests": B64(json.dumps(digests, sort_keys=True, separators=(",", ":")).encode()),
+                                    "aauth-field-salts": B64(json.dumps({"/" + k: B64(SALT("/" + k)) for k in delivered},
+                                                                        sort_keys=True, separators=(",", ":")).encode())})
+    del m.h["content-digest"]
+    m.sign("res", "resource-1", FD_ITEMS)
+    if hide or change:
+        m.h["aauth-hidden"] = B64(json.dumps(sorted(declare), separators=(",", ":")).encode())
+        m.sign("gw", "gw-1", HID_ITEMS)
+    return m
+
+
+for name, hide, declare, change, note in [
+        ("12a-field-digests-hide-declared", ["/card"], ["/card"], None,
+         "Field digests (Loek Janssen): gw-1 hides /card and declares it; every value left matches its digest."),
+        ("12b-field-digests-undeclared-hide", ["/card", "/total"], ["/card"], None,
+         "Field digests: gw-1 hides /card and /total but declares only /card. /total's digest has no value beside it "
+         "and gw-1's signed record doesn't name it, so the hide is refused from signed data alone."),
+        ("12c-field-digests-value-changed", [], [], {"total": "0.00"},
+         "Field digests: gw-1 changes /total instead of hiding anything. The new value matches no digest."),
+        ("12d-field-digests-required-field-hidden", ["/card", "/currency"], ["/card", "/currency"], None,
+         "Field digests: gw-1 hides /currency, which the resource didn't mark hideable, and declares it.")]:
+    F[name] = {**field_digest_response(hide, declare, change).fixture(note), "profile": "field-digests",
+               "policy": CARD_ONLY}
+
+# 13a-13d: the key stored with the signature (Loek Janssen, point 3). resource-old signed the response and has since
+# rotated out of the published key set (keys.json), so a check made later can't fetch it. The agent's record keeps
+# either the JWK as fetched, or its RFC 7638 thumbprint plus a source of past keys.
+def jkt(jwk: dict) -> str:
+    m = json.dumps({k: jwk[k] for k in ("crv", "kty", "x")}, separators=(",", ":"), sort_keys=True).encode()
+    return base64.urlsafe_b64encode(hashlib.sha256(m).digest()).decode().rstrip("=")
+
+
+OLD = KEYS["resource-old"][1]
+WRONG_PAST = {**KEYS["resource-edge"][1], "kid": "resource-old"}   # a past-keys source that serves another key under the kid
+for name, record, note in [
+        ("13a-rotated-key-stored-jwk", {"kid": "resource-old", "jwk": OLD},
+         "The resource key rotated out of keys.json; the agent stored the JWK as fetched, so the signature still verifies."),
+        ("13b-rotated-key-thumbprint-and-past-keys", {"kid": "resource-old", "jkt": jkt(OLD), "past_keys": [OLD]},
+         "The agent stored the key's thumbprint; a source of past keys supplies a key that matches it."),
+        ("13c-rotated-key-thumbprint-mismatch", {"kid": "resource-old", "jkt": jkt(OLD), "past_keys": [WRONG_PAST]},
+         "The source of past keys serves a different key under the same kid; it doesn't match the stored thumbprint."),
+        ("13d-rotated-key-nothing-stored", None,
+         "The resource key rotated out of keys.json and the agent stored nothing, so the signature can't be checked.")]:
+    m = Msg(body(ORDER)); m.sign("res", "resource-old", RES_ITEMS)
+    F[name] = {**m.fixture(note), **({"key_record": record} if record else {})}
+
 os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
-json.dump({"keys": [v[1] for v in KEYS.values()]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)
+json.dump({"keys": [KEYS[k][1] for k in PUBLISHED]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)
 for n, f in F.items():
     json.dump(f, open(os.path.join(HERE, "fixtures", n + ".json"), "w"), indent=1)
 print(f"wrote {len(F)} fixtures")

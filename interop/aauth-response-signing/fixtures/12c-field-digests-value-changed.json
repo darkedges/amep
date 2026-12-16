@@ -1,0 +1,59 @@
+{
+ "note": "Field digests: gw-1 changes /total instead of hiding anything. The new value matches no digest.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "aauth-field-digests",
+    "eyIvY2FyZCI6eyJkaWdlc3QiOiI5b1I4ZDhKdTM0REp0d2JNbXVBSFNnckVBc0FYZ0IzaDkxMG9iT0tOYW5VPSIsImhpZGVhYmxlIjp0cnVlfSwiL2N1cnJlbmN5Ijp7ImRpZ2VzdCI6IkttcVR4cWRCbTBNQUZPSXRhQW1XdWlDc1h6V1ZxYlF4MFA1NUtsbk5xUUU9IiwiaGlkZWFibGUiOmZhbHNlfSwiL29yZGVyIjp7ImRpZ2VzdCI6IlJSLzRNcEZwS2dkVVpoUWNiSVZFUVpXYklKMEplMjRtVWFmOTJoNllyMmM9IiwiaGlkZWFibGUiOmZhbHNlfSwiL3RvdGFsIjp7ImRpZ2VzdCI6IjNqU1N6ZWp5cHFSZksvZzZJSVBzNmN2NExkQkMyMWViZXB6eEs5dlF1L3c9IiwiaGlkZWFibGUiOnRydWV9fQ=="
+   ],
+   [
+    "aauth-field-salts",
+    "eyIvY2FyZCI6Ik1WMTJMSm4yQWhqQWtXeXlQeExjVEE9PSIsIi9jdXJyZW5jeSI6IitZZE5jTlJCOW0yZi9oSm9DZnJvRnc9PSIsIi9vcmRlciI6ImptVTNiY0xmTmxiSDFHQ01LL3d4d3c9PSIsIi90b3RhbCI6IjJ2NGZiTUVYcUxYcGlHZjFFMFlheVE9PSJ9"
+   ],
+   [
+    "aauth-hidden",
+    "W10="
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"aauth-field-digests\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\", gw=(\"signature\";key=\"res\" \"aauth-hidden\" \"content-type\" \"@status\");created=1767225600;keyid=\"gw-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:OHudQp+rRitZVs5H7bjo9M74ddGL2NpoctiutzMI9ReNLQIm+jgkW2K9yXW8LiogH/BwRcwhTkIGYxrrcO/tAQ==:, gw=:gIHCLsqeNx/JR6SOOEmkVqDfYGY7p7gDeoT5XEfSV5r6K6RtKpHYg2OMo/SX4xzLEfxmkCfKoy4NafpOgCYvAQ==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjAuMDAiLCJjdXJyZW5jeSI6IkdCUCJ9"
+ },
+ "profile": "field-digests",
+ "policy": {
+  "authorizations": [
+   {
+    "keyid": "gw-1",
+    "may": "redact",
+    "fields": [
+     "/card"
+    ]
+   }
+  ]
+ }
+}

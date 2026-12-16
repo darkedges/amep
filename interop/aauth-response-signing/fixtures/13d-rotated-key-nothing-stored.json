@@ -1,0 +1,39 @@
+{
+ "note": "The resource key rotated out of keys.json and the agent stored nothing, so the signature can't be checked.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-old\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:sejbwtHTSB1710PV6N3yNBUues37sPR6QX5EM0aQDk5vXzlDB7I93x7BQLVcPXmkNh/fVcusGxHiwUp+lXfpBQ==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIn0="
+ }
+}

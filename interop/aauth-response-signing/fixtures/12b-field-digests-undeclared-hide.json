@@ -1,0 +1,59 @@
+{
+ "note": "Field digests: gw-1 hides /card and /total but declares only /card. /total's digest has no value beside it and gw-1's signed record doesn't name it, so the hide is refused from signed data alone.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "aauth-field-digests",
+    "eyIvY2FyZCI6eyJkaWdlc3QiOiI5b1I4ZDhKdTM0REp0d2JNbXVBSFNnckVBc0FYZ0IzaDkxMG9iT0tOYW5VPSIsImhpZGVhYmxlIjp0cnVlfSwiL2N1cnJlbmN5Ijp7ImRpZ2VzdCI6IkttcVR4cWRCbTBNQUZPSXRhQW1XdWlDc1h6V1ZxYlF4MFA1NUtsbk5xUUU9IiwiaGlkZWFibGUiOmZhbHNlfSwiL29yZGVyIjp7ImRpZ2VzdCI6IlJSLzRNcEZwS2dkVVpoUWNiSVZFUVpXYklKMEplMjRtVWFmOTJoNllyMmM9IiwiaGlkZWFibGUiOmZhbHNlfSwiL3RvdGFsIjp7ImRpZ2VzdCI6IjNqU1N6ZWp5cHFSZksvZzZJSVBzNmN2NExkQkMyMWViZXB6eEs5dlF1L3c9IiwiaGlkZWFibGUiOnRydWV9fQ=="
+   ],
+   [
+    "aauth-field-salts",
+    "eyIvY3VycmVuY3kiOiIrWWROY05SQjltMmYvaEpvQ2Zyb0Z3PT0iLCIvb3JkZXIiOiJqbVUzYmNMZk5sYkgxR0NNSy93eHd3PT0ifQ=="
+   ],
+   [
+    "aauth-hidden",
+    "WyIvY2FyZCJd"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"aauth-field-digests\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\", gw=(\"signature\";key=\"res\" \"aauth-hidden\" \"content-type\" \"@status\");created=1767225600;keyid=\"gw-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:OHudQp+rRitZVs5H7bjo9M74ddGL2NpoctiutzMI9ReNLQIm+jgkW2K9yXW8LiogH/BwRcwhTkIGYxrrcO/tAQ==:, gw=:niKyzEEyQ9lSmM3+GfAmvkCLFvYvJ56hw6E7J0H7s4PVlB7RkOsKKR4kzkB2MgS9z3EygOEZS/EruZpERfKEBw==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY3VycmVuY3kiOiJHQlAifQ=="
+ },
+ "profile": "field-digests",
+ "policy": {
+  "authorizations": [
+   {
+    "keyid": "gw-1",
+    "may": "redact",
+    "fields": [
+     "/card"
+    ]
+   }
+  ]
+ }
+}

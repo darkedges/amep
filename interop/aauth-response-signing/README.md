@@ -27,6 +27,14 @@ python3 -I check.py    # checks every fixture against expected.json
 | 10d | The same response as 10c, with only digests and the declaration; the policy requires independent verification | chain verifies; policy `indeterminate` (`received_body_unavailable`) |
 | 10e | Control for 10c: `gw-1` changed only `/card`, received body given | chain verifies; policy permits (changed `/card`) |
 | 11 | A valid signed response presented with a different request to the same method and URI (section 9, case 2) | fails, `signature_invalid` |
+| 12a | Field digests: `gw-1` hides `/card` and declares it | verifies, hidden `/card`; policy permits |
+| 12b | Field digests: `gw-1` hides `/card` and `/total`, declares only `/card` | fails, `hidden_field_not_declared` (`/total`) |
+| 12c | Field digests: `gw-1` changes `/total` instead of hiding | fails, `field_value_mismatch` (`/total`) |
+| 12d | Field digests: `gw-1` hides `/currency`, which may not be hidden | fails, `field_not_hideable` (`/currency`) |
+| 13a | The resource key has rotated out of `keys.json`; the agent stored the JWK as fetched | verifies, key from `stored_jwk` |
+| 13b | Same, but the agent stored the key's thumbprint, and a source of past keys supplies a matching key | verifies, key from `past_keys` |
+| 13c | The past-keys source serves another key under the same kid | fails, `stored_thumbprint_mismatch` |
+| 13d | The key rotated out and nothing was stored | fails, `unknown_key` |
 
 **The response is bound to its request's signature.** The agent signs each request (`@method`, `@target-uri`, key `agent-1`), and the resource's response signature covers that request signature, `"signature";req;key="req"`, instead of `"@method";req` and `"@target-uri";req` (section 3). Covering only the method and URI would let a signed response to one request be presented with any other request to the same URI; fixture 11 does exactly that and must fail. Loek Janssen found this on the list. Every fixture was regenerated for it, so their signatures differ from the earlier `8c03ab9`; the expected results of 01–10b didn't change.
 
@@ -37,3 +45,23 @@ python3 -I check.py    # checks every fixture against expected.json
 **Deriving the change (10c–10e).** The checker is given the body the re-signer received, checks it against that re-signer's signed `AAuth-Received-Digest` entry, and compares it with the delivered body to get the changed fields as JSON Pointers. It no longer takes the declared field on trust. The design is Nicholas Irving's, from his independent implementation; the digests-only twin (10d) is Dan's. Without the received body, a policy that requires independent verification reports `indeterminate` rather than permitting. The expected results for 10c–10e and 11 were committed before any fixture or code (`expected.json` SHA-256 then `c3c81fdb2b90eee41ec03941332aa816e0251fb7423cf2178ea81d96d9b9e1fa`), and the first run matched all 17.
 
 **Limits.** The structured-field parsing covers the shapes these fixtures use, not all of RFC 8941. The keys are deterministic TEST keys. A second, independent implementation run on the same fixtures is the real test, and is very welcome.
+
+**Field digests (12a–12d).** Loek Janssen's point 1, in the shape of SD-JWT. The resource signs one salted digest per field, keyed by JSON Pointer and marked hideable or not, in `AAuth-Field-Digests`. It covers no `content-digest`, since a hide legitimately changes the body. The salts of the fields present travel in `AAuth-Field-Salts`, which isn't signed. A gateway hides a field by leaving its value and salt out (it never rewrites the body), and signs `AAuth-Hidden`, the pointers it hid. So a changed value matches no digest, and a hide the gateway didn't declare, or of a field the resource didn't mark hideable, is refused from signed data alone. No second copy of the body is needed, unlike 10c. A salted digest also can't be reversed by guessing, which an unsalted whole-body digest can when the hidden value is short (a card number with a known prefix).
+
+**The key stored with the signature (13a–13d).** Loek Janssen's point 3. `/.well-known/aauth-resource.json` will rotate, so a check made a year later can't fetch the key that signed. The agent keeps, with the signature, either the JWK as fetched (`key_record.jwk`) or its RFC 7638 thumbprint (`key_record.jkt`) plus a source of past keys. A past key counts only if its thumbprint matches the one stored. The stored record is the agent's own word about what it fetched: it shows which key was used, not that the resource published it then. A signed, timestamped key history from the resource would close that.
+
+The expected results for 12a–12d and 13a–13d were committed before any fixture or code (`expected.json` SHA-256 then `fac6bc51591bc644e3bf811379eec07a34d6a382a9b888628f6e07d6e9048da1`), and the first run matched all 25. Fixtures 01–11 are unchanged by these additions.
+
+## Outcome words: one list, proposed
+
+Loek Janssen's point 4: the response-signing text (section 4), AMEP's call statements and the AAuth Budgets draft each name what happened to a request in their own words, so a signed response and a later lookup can say different things about the same request. A proposed shared list, keeping "received and checked" apart from "done":
+
+| Shared word | Meaning | Response signing, section 4 | AMEP call statement (`disposition`) | AAuth Budgets draft |
+|---|---|---|---|---|
+| `received` | The request arrived and passed its checks; nothing is claimed about the effect yet | (none) | (none) | `202` with `status: pending` |
+| `refused` | Refused before anything ran, with a reason code | `refused` | `not_executed` with `dispatched: false` | `401` with `insufficient-budget` and `required` |
+| `done` | The effect was committed; a later signed record, not the acceptance | `executed` | `completed` | a response carrying `cost` |
+| `failed` | Ran and failed; says whether effects happened before the failure | `failed` | `failed_after_effects` (effects happened) or `not_executed` (none) | (none) |
+| `unknown` | Sent, and the outcome isn't known to this party | (none) | `outcome_unknown` | `reserved` with no `cost` yet; the agent assumes the full `reserved` |
+
+The Budgets column is a reading of the draft, not its editors'. Loek's note mentions three words from the Budgets lookup that aren't confirmed here, so that column is open until its authors check it.

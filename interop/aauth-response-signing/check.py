@@ -116,8 +116,29 @@ def base(items: list[str], rest: str, view: dict, sigs: dict, rdig: dict) -> byt
     return "\n".join(lines).encode()
 
 
+def jkt(jwk: dict) -> str:
+    """RFC 7638 thumbprint of an OKP key."""
+    m = json.dumps({k: jwk[k] for k in ("crv", "kty", "x")}, separators=(",", ":"), sort_keys=True).encode()
+    return base64.urlsafe_b64encode(hashlib.sha256(m).digest()).decode().rstrip("=")
+
+
+def resolve_key(fx: dict, kid: str, keys: dict):
+    """(jwk, source, failure reason). The published key set first; for a key that has rotated out of it, the agent's
+    stored record: the JWK as fetched, or its thumbprint plus a source of past keys (Loek Janssen, point 3)."""
+    if kid in keys:
+        return keys[kid], "published", None
+    rec = fx.get("key_record")
+    if not rec or rec.get("kid") != kid:
+        return None, None, "unknown_key"
+    if "jwk" in rec:
+        return rec["jwk"], "stored_jwk", None
+    match = [k for k in rec.get("past_keys", []) if k.get("kid") == kid and jkt(k) == rec.get("jkt")]
+    return (match[0], "past_keys", None) if match else (None, None, "stored_thumbprint_mismatch")
+
+
 def check(fx: dict, jwks: dict) -> dict:
     keys = {k["kid"]: k for k in jwks["keys"]}
+    sources = set()
     hdrs = {}
     for n, v in fx["response"]["headers"]:
         hdrs.setdefault(n.lower(), []).append(v)
@@ -153,9 +174,12 @@ def check(fx: dict, jwks: dict) -> dict:
             return {"verified": False, "reason": "ambiguous_chain"}
         seen.add(cur)
         s = sigs[cur]
-        k = keys.get(s["params"].get("keyid"))
-        if not k or "raw_sig" not in s:
+        k, src, why = resolve_key(fx, s["params"].get("keyid"), keys)
+        if why:
+            return {"verified": False, "reason": why}
+        if "raw_sig" not in s:
             return {"verified": False, "reason": "unknown_key"}
+        sources.add(src)
         b = base(s["items"], s["rest"], view, sigs, rdig)
         if b is None:
             return {"verified": False, "reason": "missing_received_digest" if covers[cur] else "missing_component"}
@@ -178,12 +202,68 @@ def check(fx: dict, jwks: dict) -> dict:
             mods[cur] = mod
         view = {**view, "headers": {**view["headers"], "content-digest": received}}
         cur = covers[cur][0]
-    if "resource" not in keys[sigs[chain[-1]]["params"]["keyid"]].get("roles", []):
+    if "resource" not in resolve_key(fx, sigs[chain[-1]]["params"]["keyid"], keys)[0].get("roles", []):
         return {"verified": False, "reason": "chain_does_not_end_at_the_resource"}
     out = {"verified": True, "chain": chain}
     if mods:
         out["mods"] = mods
+    if sources - {"published"}:
+        out["key_source"] = sorted(sources - {"published"})[0]
     return out
+
+
+# ---- 12a-12d: per-field salted digests (Loek Janssen, point 1) ----
+def check_field_digests(fx: dict, jwks: dict) -> dict:
+    """The resource signs one salted digest per field (AAuth-Field-Digests, keyed by JSON Pointer, each marked hideable
+    or not); a gateway hides a field by leaving it and its salt out, and signs AAuth-Hidden. Every value present must
+    match its digest, every absent field must be hideable, and every absent field must be in the gateway's record."""
+    keys = {k["kid"]: k for k in jwks["keys"]}
+    headers = {n.lower(): v for n, v in fx["response"]["headers"]}
+    sigs = {}
+    for k, raw in dict_members(headers.get("signature-input", "")):
+        items, rest = inner_list(raw)
+        sigs[k] = {"items": items, "rest": rest, "params": params(rest)}
+    for k, raw in dict_members(headers.get("signature", "")):
+        sigs[k]["raw_sig"], sigs[k]["sig"] = raw, byte_seq(raw)
+    view = {"request": fx["request"], "status": fx["response"]["status"], "headers": headers}
+    for label in sigs:
+        s = sigs[label]
+        k = keys.get(s["params"].get("keyid"))
+        b = base(s["items"], s["rest"], view, sigs, {})
+        try:
+            Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(k["x"] + "==")).verify(s["sig"], b)
+        except (InvalidSignature, TypeError, KeyError):
+            return {"verified": False, "reason": "signature_invalid", "signer": label}
+    if "res" not in sigs or '"aauth-field-digests"' not in sigs["res"]["items"]:
+        return {"verified": False, "reason": "field_digests_not_signed"}
+    digests = json.loads(base64.b64decode(headers["aauth-field-digests"]))
+    salts = json.loads(base64.b64decode(headers.get("aauth-field-salts", "e30=")))
+    delivered = json.loads(base64.b64decode(fx["response"]["body_b64"]))
+    present = {"/" + k.replace("~", "~0").replace("/", "~1"): v for k, v in delivered.items()}
+    unsigned = sorted(p for p in present if p not in digests)
+    if unsigned:
+        return {"verified": False, "reason": "field_not_signed", "fields": unsigned}
+    bad = sorted(p for p, v in present.items() if p not in salts or base64.b64encode(hashlib.sha256(
+        base64.b64decode(salts[p]) + p.encode() + json.dumps(v, separators=(",", ":")).encode()).digest()).decode()
+        != digests[p]["digest"])
+    if bad:
+        return {"verified": False, "reason": "field_value_mismatch", "fields": bad}
+    hidden = sorted(p for p in digests if p not in present)
+    fixed = [p for p in hidden if not digests[p].get("hideable")]
+    if fixed:
+        return {"verified": False, "reason": "field_not_hideable", "fields": fixed}
+    declared = set(json.loads(base64.b64decode(headers["aauth-hidden"]))) if "aauth-hidden" in headers and "gw" in sigs else set()
+    undeclared = [p for p in hidden if p not in declared]
+    if undeclared:
+        return {"verified": False, "reason": "hidden_field_not_declared", "fields": undeclared}
+    return {"verified": True, "hidden": hidden}
+
+
+def field_digest_policy(fx: dict, fd: dict) -> dict:
+    allowed = {f for a in fx["policy"].get("authorizations", []) if a.get("keyid") == "gw-1" and a.get("may") == "redact"
+               for f in a.get("fields", [])}
+    extra = [p for p in fd["hidden"] if p not in allowed]
+    return {"decision": "refuse", "reason": "redaction_not_authorized", "fields": extra} if extra else {"decision": "permit"}
 
 
 # ---- 10a-10e: a minimal section 7 policy check, kept separate from the signature-chain finding ----
@@ -254,6 +334,13 @@ def main(argv: list[str]) -> int:
     load = lambda n: json.load(open(os.path.join(HERE, "fixtures", n + ".json")))  # noqa: E731
     for name in sorted(expected):
         fx = load(name)
+        if fx.get("profile") == "field-digests":
+            fd = check_field_digests(fx, jwks)
+            got = {"field_digests": fd, **({"policy": field_digest_policy(fx, fd)} if fd.get("verified") else {})}
+            ok = got == expected[name]
+            bad += not ok
+            print(f"{'ok  ' if ok else 'FAIL'} {name:42} {json.dumps(got)}")
+            continue
         got = check(fx, jwks)
         if "policy" in fx:   # two findings, compared independently
             got = {"signature_chain": got, "policy": policy_check(fx, got)}
