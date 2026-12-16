@@ -11,5 +11,9 @@
  "08b-duplicate-label": {"verified": false, "reason": "duplicate_label"},
  "09-two-hops-redact-then-narrow": {"verified": true, "chain": ["gw2", "gw1", "res"], "mods": {"gw1": "redact", "gw2": "narrow"}},
  "10a-redaction-policy-field-authorized": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit"}},
- "10b-redaction-policy-other-field-only": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "refuse", "reason": "redaction_not_authorized"}}
+ "10b-redaction-policy-other-field-only": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "refuse", "reason": "redaction_not_authorized"}},
+ "10c-received-body-shows-undeclared-change": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "refuse", "reason": "change_outside_authorized_fields", "changed": ["/card", "/total"]}},
+ "10d-digests-only-independent-verification-required": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "indeterminate", "reason": "received_body_unavailable"}},
+ "10e-received-body-matches-declared-redaction": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit", "changed": ["/card"]}},
+ "11-response-to-another-request": {"verified": false, "reason": "signature_invalid"}
 }
