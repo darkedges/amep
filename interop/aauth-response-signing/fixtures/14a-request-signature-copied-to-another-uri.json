@@ -1,0 +1,39 @@
+{
+ "note": "Request binding (Nicholas Irving, point 1): the agent's signature headers for GET /orders/42, copied onto a GET for /orders/43, with the resource's response to the original. The response signature still verifies, since it covers the request signature's value; the request signature doesn't verify against this request.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/43",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:VfqbLxGGFTGuLCHGOsjh2Z3HCQyL+NJfNbFHWRazRXw=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:qmsMibkfb9UX4gTFp2ZeaX2FfeTM3S0NuE6eeAf1A5AoHBpzX/RljhaS8XchuqkopEU0BOfG/7lDITb5Q+ARAA==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIn0="
+ }
+}

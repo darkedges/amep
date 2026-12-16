@@ -31,15 +31,22 @@ B64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
 DIGEST = lambda body: f"sha-256=:{B64(hashlib.sha256(body).digest())}:"  # noqa: E731
 
 
-def signed_request(created: int) -> dict:
+def signed_request(created: int, method="GET", uri="https://api.shop.example/orders/42", content: bytes | None = None) -> dict:
     """The agent's signed request. The response binds to it through "signature";req (section 3), so a signed response
-    can't be presented with another request, even one with the same method and target URI (Loek Janssen)."""
-    method, uri = "GET", "https://api.shop.example/orders/42"
+    can't be presented with another request, even one with the same method and target URI (Loek Janssen). The
+    signature covers @method and @target-uri, and content-digest when the request has content (14b)."""
     items, rest = ['"@method"', '"@target-uri"'], f';created={created};keyid="agent-1";alg="ed25519"'
-    b = "\n".join([f'"@method": {method}', f'"@target-uri": {uri}', f'"@signature-params": ({" ".join(items)}){rest}'])
+    lines = [f'"@method": {method}', f'"@target-uri": {uri}']
+    if content is not None:
+        items.append('"content-digest"')
+        lines.append(f'"content-digest": {DIGEST(content)}')
+    b = "\n".join(lines + [f'"@signature-params": ({" ".join(items)}){rest}'])
     sig = KEYS["agent-1"][0].sign(b.encode())
-    return {"method": method, "target_uri": uri,
-            "headers": [["signature-input", f"req=({' '.join(items)}){rest}"], ["signature", f"req=:{B64(sig)}:"]]}
+    headers = [["signature-input", f"req=({' '.join(items)}){rest}"], ["signature", f"req=:{B64(sig)}:"]]
+    if content is None:
+        return {"method": method, "target_uri": uri, "headers": headers}
+    return {"method": method, "target_uri": uri, "headers": [["content-digest", DIGEST(content)]] + headers,
+            "body_b64": B64(content)}
 
 
 REQUEST = signed_request(CREATED)
@@ -255,6 +262,62 @@ for name, record, note in [
          "The resource key rotated out of keys.json and the agent stored nothing, so the signature can't be checked.")]:
     m = Msg(body(ORDER)); m.sign("res", "resource-old", RES_ITEMS)
     F[name] = {**m.fixture(note), **({"key_record": record} if record else {})}
+
+# 14a-14b: the request's own signature (Nicholas Irving, point 1). The response covers "signature";req;key="req", so it is
+# bound to that signature's value, not to the request it arrives with. Copying the agent's signature headers onto another
+# request leaves the response signature valid; only checking the request signature against the request it's matched
+# with catches it.
+def copied_signature(original: dict, **changes) -> dict:
+    """original's signature headers on a request that differs in method, URI or content."""
+    sig = [h for h in original["headers"] if h[0] in ("signature-input", "signature")]
+    out = {"method": original["method"], "target_uri": original["target_uri"], **changes}
+    if "body_b64" in out:
+        out["headers"] = [["content-digest", DIGEST(base64.b64decode(out["body_b64"]))]] + sig
+    else:
+        out["headers"] = sig
+    return {k: out[k] for k in ("method", "target_uri", "headers", "body_b64") if k in out}
+
+
+m = Msg(body(ORDER)); m.sign("res", "resource-1", RES_ITEMS)
+m.request = copied_signature(REQUEST, target_uri="https://api.shop.example/orders/43")
+F["14a-request-signature-copied-to-another-uri"] = m.fixture(
+    "Request binding (Nicholas Irving, point 1): the agent's signature headers for GET /orders/42, copied onto a GET for "
+    "/orders/43, with the resource's response to the original. The response signature still verifies, since it covers "
+    "the request signature's value; the request signature doesn't verify against this request.")
+REFUND = signed_request(CREATED, "POST", "https://api.shop.example/orders/42/refund", body({"amount": "12.60"}))
+REFUNDED = {"order": "42", "refunded": "12.60", "currency": "GBP"}
+m = Msg(body(REFUNDED)); m.request = REFUND; m.sign("res", "resource-1", RES_ITEMS)
+m.request = copied_signature(REFUND, body_b64=B64(body({"amount": "126.00"})))
+F["14b-request-signature-copied-to-another-body"] = m.fixture(
+    "Request binding (Nicholas Irving, point 1): the agent's signature headers for a POST refunding 12.60, copied onto "
+    "the same POST with a body refunding 126.00 (and that body's own content-digest), with the resource's response to "
+    "the original. The request signature covers content-digest, so it doesn't verify against this request.")
+
+# 15a-15b: field digests and the JSON body (Nicholas Irving, point 2). A field-digest response signs no content-digest,
+# so the body itself is open to anyone on the path. 15a repeats a member name: a parser that keeps the last value sees
+# a body that matches every digest, one that keeps the first sees total 0.00. 15b adds a member the resource never
+# signed a digest for.
+def field_digest_raw(raw: bytes, present: list[str]) -> Msg:
+    digests = {"/" + k: {"digest": field_digest("/" + k, v), "hideable": "/" + k in HIDEABLE} for k, v in ORDER.items()}
+    m = Msg(raw, extra={"aauth-field-digests": B64(json.dumps(digests, sort_keys=True, separators=(",", ":")).encode()),
+                        "aauth-field-salts": B64(json.dumps({p: B64(SALT(p)) for p in present},
+                                                            sort_keys=True, separators=(",", ":")).encode())})
+    del m.h["content-digest"]
+    m.sign("res", "resource-1", FD_ITEMS)
+    return m
+
+
+dup = body(ORDER).replace(b'"total":"126.00"', b'"total":"0.00","total":"126.00"')
+F["15a-field-digests-duplicate-member"] = {
+    **field_digest_raw(dup, ["/" + k for k in ORDER]).fixture(
+        "Field digests (Nicholas Irving, point 2): the body repeats total, first 0.00, then 126.00; the last value matches "
+        "the signed digest. Duplicate member names are rejected, at any depth, before any digest is compared."),
+    "profile": "field-digests", "policy": CARD_ONLY}
+F["15b-field-digests-unsigned-member-added"] = {
+    **field_digest_raw(body({**ORDER, "refund_to": "acct-999"}), ["/" + k for k in ORDER]).fixture(
+        "Field digests (Nicholas Irving, point 2): a top-level member, refund_to, is added to the body. The resource "
+        "signed no digest for it."),
+    "profile": "field-digests", "policy": CARD_ONLY}
 
 os.makedirs(os.path.join(HERE, "fixtures"), exist_ok=True)
 json.dump({"keys": [KEYS[k][1] for k in PUBLISHED]}, open(os.path.join(HERE, "keys.json"), "w"), indent=1)

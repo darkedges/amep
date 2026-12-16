@@ -15,6 +15,11 @@ Rules implemented:
 - Refinement 1: exactly one outermost signature, each label covered at most once, no cycles, labels unique.
 - Refinement 2: the received digest is the full field value, algorithm included, used byte for byte.
 - Refinement 3: an optional modification class on the received-digest entry (;mod=none|redact|narrow), reported.
+- Section 3: the response covers the request's signature ("signature";req;key="req"), so it is bound to that
+  signature's value. The request signature is verified against the request it's matched with, and must cover @method
+  and @target-uri, and content-digest when the request has content (Nicholas Irving, point 1; 14a-14b).
+- Field digests: duplicate member names, at any depth, are rejected before any digest is compared (Nicholas Irving,
+  point 2; 15a).
 """
 from __future__ import annotations
 
@@ -136,8 +141,38 @@ def resolve_key(fx: dict, kid: str, keys: dict):
     return (match[0], "past_keys", None) if match else (None, None, "stored_thumbprint_mismatch")
 
 
+def check_request(req: dict, keys: dict) -> dict | None:
+    """Verify the request's own signature against this request (section 3). A response that covers
+    "signature";req;key="req" is bound to that signature's value only, so a signature copied onto another request
+    (14a: another URI; 14b: another body) leaves the response signature valid; this check is what catches it.
+    Returns None when the request signature holds, else the failure."""
+    hdrs = {n.lower(): v for n, v in req.get("headers", [])}
+    content = base64.b64decode(req["body_b64"]) if req.get("body_b64") else b""
+    if content and hdrs.get("content-digest") != f"sha-256=:{base64.b64encode(hashlib.sha256(content).digest()).decode()}:":
+        return {"verified": False, "reason": "request_content_digest_mismatch"}
+    sigvals = dict(dict_members(hdrs.get("signature", "")))
+    for label, raw in dict_members(hdrs.get("signature-input", "")):
+        items, rest = inner_list(raw)
+        need = {'"@method"', '"@target-uri"'} | ({'"content-digest"'} if content else set())
+        if need - set(items):
+            return {"verified": False, "reason": "request_signature_incomplete"}
+        values = {'"@method"': req["method"], '"@target-uri"': req["target_uri"], '"content-digest"': hdrs.get("content-digest")}
+        if any(values.get(c) is None for c in items) or label not in sigvals:
+            return {"verified": False, "reason": "request_signature_invalid"}
+        b = "\n".join([f"{c}: {values[c]}" for c in items] + [f'"@signature-params": ({" ".join(items)}){rest}']).encode()
+        k = keys.get(params(rest).get("keyid"))
+        try:
+            Ed25519PublicKey.from_public_bytes(base64.urlsafe_b64decode(k["x"] + "==")).verify(byte_seq(sigvals[label]), b)
+        except (InvalidSignature, TypeError, KeyError):
+            return {"verified": False, "reason": "request_signature_invalid"}
+    return None
+
+
 def check(fx: dict, jwks: dict) -> dict:
     keys = {k["kid"]: k for k in jwks["keys"]}
+    bad_request = check_request(fx["request"], keys)
+    if bad_request:
+        return bad_request
     sources = set()
     hdrs = {}
     for n, v in fx["response"]["headers"]:
@@ -218,6 +253,9 @@ def check_field_digests(fx: dict, jwks: dict) -> dict:
     or not); a gateway hides a field by leaving it and its salt out, and signs AAuth-Hidden. Every value present must
     match its digest, every absent field must be hideable, and every absent field must be in the gateway's record."""
     keys = {k["kid"]: k for k in jwks["keys"]}
+    bad_request = check_request(fx["request"], keys)
+    if bad_request:
+        return bad_request
     headers = {n.lower(): v for n, v in fx["response"]["headers"]}
     sigs = {}
     for k, raw in dict_members(headers.get("signature-input", "")):
@@ -238,6 +276,9 @@ def check_field_digests(fx: dict, jwks: dict) -> dict:
         return {"verified": False, "reason": "field_digests_not_signed"}
     digests = json.loads(base64.b64decode(headers["aauth-field-digests"]))
     salts = json.loads(base64.b64decode(headers.get("aauth-field-salts", "e30=")))
+    dups = duplicate_members(base64.b64decode(fx["response"]["body_b64"]))
+    if dups:   # before any digest is compared: parsers disagree on which value a duplicate name has
+        return {"verified": False, "reason": "duplicate_member_name", "fields": dups}
     delivered = json.loads(base64.b64decode(fx["response"]["body_b64"]))
     present = {"/" + k.replace("~", "~0").replace("/", "~1"): v for k, v in delivered.items()}
     unsigned = sorted(p for p in present if p not in digests)
@@ -257,6 +298,27 @@ def check_field_digests(fx: dict, jwks: dict) -> dict:
     if undeclared:
         return {"verified": False, "reason": "hidden_field_not_declared", "fields": undeclared}
     return {"verified": True, "hidden": hidden}
+
+
+def duplicate_members(raw: bytes) -> list[str]:
+    """JSON Pointers of member names that occur more than once in one object, at any depth (15a)."""
+    found = []
+
+    def walk(v, path):
+        if isinstance(v, list) and v and isinstance(v[0], tuple) and getattr(v, "is_object", False):
+            names = [k for k, _ in v]
+            found.extend(path + "/" + k.replace("~", "~0").replace("/", "~1") for k in sorted({n for n in names if names.count(n) > 1}))
+            for k, x in v:
+                walk(x, path + "/" + k.replace("~", "~0").replace("/", "~1"))
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, f"{path}/{i}")
+
+    class Obj(list):
+        is_object = True
+
+    walk(json.loads(raw, object_pairs_hook=Obj), "")
+    return sorted(found)
 
 
 def field_digest_policy(fx: dict, fd: dict) -> dict:

@@ -1,0 +1,55 @@
+{
+ "note": "Field digests (Nicholas Irving, point 2): a top-level member, refund_to, is added to the body. The resource signed no digest for it.",
+ "request": {
+  "method": "GET",
+  "target_uri": "https://api.shop.example/orders/42",
+  "headers": [
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:cQRvrhLjF8uITqZzTdzh0SpKPcyFOBi970ce7vy15v8xLSu6ufUTrGE5ADS4G3A1fjr+I9AR18IFjGf3wphVAw==:"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "aauth-field-digests",
+    "eyIvY2FyZCI6eyJkaWdlc3QiOiI5b1I4ZDhKdTM0REp0d2JNbXVBSFNnckVBc0FYZ0IzaDkxMG9iT0tOYW5VPSIsImhpZGVhYmxlIjp0cnVlfSwiL2N1cnJlbmN5Ijp7ImRpZ2VzdCI6IkttcVR4cWRCbTBNQUZPSXRhQW1XdWlDc1h6V1ZxYlF4MFA1NUtsbk5xUUU9IiwiaGlkZWFibGUiOmZhbHNlfSwiL29yZGVyIjp7ImRpZ2VzdCI6IlJSLzRNcEZwS2dkVVpoUWNiSVZFUVpXYklKMEplMjRtVWFmOTJoNllyMmM9IiwiaGlkZWFibGUiOmZhbHNlfSwiL3RvdGFsIjp7ImRpZ2VzdCI6IjNqU1N6ZWp5cHFSZksvZzZJSVBzNmN2NExkQkMyMWViZXB6eEs5dlF1L3c9IiwiaGlkZWFibGUiOnRydWV9fQ=="
+   ],
+   [
+    "aauth-field-salts",
+    "eyIvY2FyZCI6Ik1WMTJMSm4yQWhqQWtXeXlQeExjVEE9PSIsIi9jdXJyZW5jeSI6IitZZE5jTlJCOW0yZi9oSm9DZnJvRnc9PSIsIi9vcmRlciI6ImptVTNiY0xmTmxiSDFHQ01LL3d4d3c9PSIsIi90b3RhbCI6IjJ2NGZiTUVYcUxYcGlHZjFFMFlheVE9PSJ9"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"aauth-field-digests\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:OHudQp+rRitZVs5H7bjo9M74ddGL2NpoctiutzMI9ReNLQIm+jgkW2K9yXW8LiogH/BwRcwhTkIGYxrrcO/tAQ==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwiY2FyZCI6IjQxMTEtMTExMS0xMTExLTExMTEiLCJ0b3RhbCI6IjEyNi4wMCIsImN1cnJlbmN5IjoiR0JQIiwicmVmdW5kX3RvIjoiYWNjdC05OTkifQ=="
+ },
+ "profile": "field-digests",
+ "policy": {
+  "authorizations": [
+   {
+    "keyid": "gw-1",
+    "may": "redact",
+    "fields": [
+     "/card"
+    ]
+   }
+  ]
+ }
+}

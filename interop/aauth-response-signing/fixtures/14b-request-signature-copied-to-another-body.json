@@ -1,0 +1,44 @@
+{
+ "note": "Request binding (Nicholas Irving, point 1): the agent's signature headers for a POST refunding 12.60, copied onto the same POST with a body refunding 126.00 (and that body's own content-digest), with the resource's response to the original. The request signature covers content-digest, so it doesn't verify against this request.",
+ "request": {
+  "method": "POST",
+  "target_uri": "https://api.shop.example/orders/42/refund",
+  "headers": [
+   [
+    "content-digest",
+    "sha-256=:G1vy7G3SdBI/X21kOiGsfgmsoJCOgf+D1tUopITTH7E=:"
+   ],
+   [
+    "signature-input",
+    "req=(\"@method\" \"@target-uri\" \"content-digest\");created=1767225600;keyid=\"agent-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "req=:Iyeol92LTMP+M5j+Sg3PlxOUX8JaZNuxwnTEi9iZWTDret1RI1NY+bXg/4NGW/ndbdRze0mjDWKlmpVONf5ZDA==:"
+   ]
+  ],
+  "body_b64": "eyJhbW91bnQiOiIxMjYuMDAifQ=="
+ },
+ "response": {
+  "status": 200,
+  "headers": [
+   [
+    "content-type",
+    "application/json"
+   ],
+   [
+    "content-digest",
+    "sha-256=:UDYPrmo/EWVNkjyAf6i1x0oh2Dx4DiateeWAfsmCilY=:"
+   ],
+   [
+    "signature-input",
+    "res=(\"@status\" \"content-type\" \"content-digest\" \"signature\";req;key=\"req\");created=1767225600;keyid=\"resource-1\";alg=\"ed25519\""
+   ],
+   [
+    "signature",
+    "res=:SflDZkibXdN+rjzF6gqL54O5t1VF/pg+8q8s+cz4sFM7P0k6O7Jdz763BWkFwwfdyly6CYgnrF/39fO4GE9aDQ==:"
+   ]
+  ],
+  "body_b64": "eyJvcmRlciI6IjQyIiwicmVmdW5kZWQiOiIxMi42MCIsImN1cnJlbmN5IjoiR0JQIn0="
+ }
+}
