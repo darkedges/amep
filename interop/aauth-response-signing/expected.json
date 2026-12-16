@@ -23,5 +23,9 @@
  "13a-rotated-key-stored-jwk": {"verified": true, "chain": ["res"], "key_source": "stored_jwk"},
  "13b-rotated-key-thumbprint-and-past-keys": {"verified": true, "chain": ["res"], "key_source": "past_keys"},
  "13c-rotated-key-thumbprint-mismatch": {"verified": false, "reason": "stored_thumbprint_mismatch"},
- "13d-rotated-key-nothing-stored": {"verified": false, "reason": "unknown_key"}
+ "13d-rotated-key-nothing-stored": {"verified": false, "reason": "unknown_key"},
+ "14a-request-signature-copied-to-another-uri": {"verified": false, "reason": "request_signature_invalid"},
+ "14b-request-signature-copied-to-another-body": {"verified": false, "reason": "request_signature_invalid"},
+ "15a-field-digests-duplicate-member": {"field_digests": {"verified": false, "reason": "duplicate_member_name", "fields": ["/total"]}},
+ "15b-field-digests-unsigned-member-added": {"field_digests": {"verified": false, "reason": "field_not_signed", "fields": ["/refund_to"]}}
 }
