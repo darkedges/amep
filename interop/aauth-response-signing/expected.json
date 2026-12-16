@@ -15,5 +15,13 @@
  "10c-received-body-shows-undeclared-change": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "refuse", "reason": "change_outside_authorized_fields", "changed": ["/card", "/total"]}},
  "10d-digests-only-independent-verification-required": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "indeterminate", "reason": "received_body_unavailable"}},
  "10e-received-body-matches-declared-redaction": {"signature_chain": {"verified": true, "chain": ["gw", "res"], "mods": {"gw": "redact"}}, "policy": {"decision": "permit", "changed": ["/card"]}},
- "11-response-to-another-request": {"verified": false, "reason": "signature_invalid"}
+ "11-response-to-another-request": {"verified": false, "reason": "signature_invalid"},
+ "12a-field-digests-hide-declared": {"field_digests": {"verified": true, "hidden": ["/card"]}, "policy": {"decision": "permit"}},
+ "12b-field-digests-undeclared-hide": {"field_digests": {"verified": false, "reason": "hidden_field_not_declared", "fields": ["/total"]}},
+ "12c-field-digests-value-changed": {"field_digests": {"verified": false, "reason": "field_value_mismatch", "fields": ["/total"]}},
+ "12d-field-digests-required-field-hidden": {"field_digests": {"verified": false, "reason": "field_not_hideable", "fields": ["/currency"]}},
+ "13a-rotated-key-stored-jwk": {"verified": true, "chain": ["res"], "key_source": "stored_jwk"},
+ "13b-rotated-key-thumbprint-and-past-keys": {"verified": true, "chain": ["res"], "key_source": "past_keys"},
+ "13c-rotated-key-thumbprint-mismatch": {"verified": false, "reason": "stored_thumbprint_mismatch"},
+ "13d-rotated-key-nothing-stored": {"verified": false, "reason": "unknown_key"}
 }
