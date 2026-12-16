@@ -9,7 +9,10 @@
   "hidden_field_declared": "field digests: every absent field is in the gateway's signed AAuth-Hidden",
   "stored_thumbprint": "a past key counts only if its thumbprint matches the stored one (off: matched by kid alone)",
   "redaction_authorized": "policy, 10a/10b: the declared redacted field is authorized for the re-signer",
-  "changed_fields_authorized": "policy, 10c-10e: every field changed between the received and delivered body is authorized"
+  "changed_fields_authorized": "policy, 10c-10e: every field changed between the received and delivered body is authorized",
+  "log_receipt": "transparency log, 13e-13i: the receipt's tree head verifies with the log's key, and the leaf's inclusion proof leads to its root hash (off: neither is checked)",
+  "log_consistency": "transparency log, 13e-13i: the auditor's earlier checkpoint verifies with the log's key, and the consistency proof leads from it to the receipt's tree head (off: not checked)",
+  "logged_before_signature": "transparency log, 13e-13i: the log entry that holds the key was logged at or before the signature's created time"
  },
  "controls": {
   "10b-redaction-policy-other-field-only": {"disable": "redaction_authorized",
@@ -28,6 +31,14 @@
    "expected": {"verified": false, "reason": "signature_invalid"}},
   "13d-rotated-key-nothing-stored": {"input": {"key_record_from": "13a-rotated-key-stored-jwk"},
    "expected": {"verified": true, "chain": ["res"], "key_source": "stored_jwk"}},
+  "13f-transparency-log-key-not-in-logged-set": {"input": {"key_record_from": "13e-transparency-log-receipt-verifies"},
+   "expected": {"verified": true, "chain": ["res"], "key_source": "transparency_log"}},
+  "13g-transparency-log-key-logged-after-signature": {"disable": "logged_before_signature",
+   "expected": {"verified": true, "chain": ["res"], "key_source": "transparency_log"}},
+  "13h-transparency-log-consistency-proof-fails": {"disable": "log_consistency",
+   "expected": {"verified": true, "chain": ["res"], "key_source": "transparency_log"}},
+  "13i-transparency-log-receipt-invalid": {"disable": "log_receipt",
+   "expected": {"verified": true, "chain": ["res"], "key_source": "transparency_log"}},
   "14a-request-signature-copied-to-another-uri": {"disable": "request_signature",
    "expected": {"verified": true, "chain": ["res"]}},
   "14b-request-signature-copied-to-another-body": {"disable": "request_signature",
